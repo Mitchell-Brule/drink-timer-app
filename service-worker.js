@@ -1,4 +1,4 @@
-const CACHE_NAME = 'drink-timer-v3';
+const CACHE_NAME = 'drink-timer-v4';
 const FILES = ['./','./index.html','./style.css','./script.js','./manifest.json','./icon-192.png','./icon-512.png'];
 
 self.addEventListener('install', evt => {
@@ -12,5 +12,16 @@ self.addEventListener('activate', evt=>{
 });
 
 self.addEventListener('fetch', evt=>{
-  evt.respondWith(caches.match(evt.request).then(r=>r || fetch(evt.request)));
+  const req = evt.request;
+  if (req.method !== 'GET' || new URL(req.url).origin !== self.location.origin) return;
+  // Network first so updates arrive; the cache covers offline use.
+  evt.respondWith(
+    fetch(req).then(res => {
+      if (res.ok) {
+        const copy = res.clone();
+        evt.waitUntil(caches.open(CACHE_NAME).then(c => c.put(req, copy)));
+      }
+      return res;
+    }).catch(() => caches.match(req).then(r => r || Response.error()))
+  );
 });

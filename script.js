@@ -6,6 +6,10 @@ const LS_SCHEDULE = 'dt_v3_schedule';
 const LS_COUNT = 'dt_v3_count';
 const LS_SPEED = 'dt_v3_speed';
 
+/* Safety limits. A plan never schedules more drinks than would reach this estimated BAC. */
+const PLAN_BAC_LIMIT = 0.15;
+const ALCOHOL_OZ_PER_DRINK = 0.6; // one standard drink
+
 const $ = id => document.getElementById(id);
 
 /* UI elements */
@@ -46,28 +50,20 @@ if (saved.tgChat) $('tgChat').value = saved.tgChat;
 const savedSchedule = JSON.parse(localStorage.getItem(LS_SCHEDULE) || 'null');
 if (savedSchedule && savedSchedule.length) { schedule = savedSchedule; renderPlan(); startTick(); }
 
+/* a plan that ended more than 12 h ago belongs to another night */
+if (schedule.length && Date.now() - schedule[schedule.length - 1].time > 12 * 3600 * 1000) {
+  count = 0;
+  localStorage.setItem(LS_COUNT, '0');
+  drinksCountEl.innerText = count;
+}
+
 /* ask notification permission early */
-if (Notification && Notification.permission === 'default') {
+if ('Notification' in window && Notification.permission === 'default') {
   Notification.requestPermission().catch(()=>{});
 }
 
 /* helpers */
 function nowMs(){ return Date.now(); }
-function saveSettings() {
-  const s = {
-    weight: $('weight').value,
-    age: $('age').value,
-    sex: $('sex').value,
-    level: $('level').value,
-    startTime: $('startTime').value,
-    endTime: $('endTime').value,
-    tgToken: $('tgToken').value,
-    tgChat: $('tgChat').value
-  };
-  localStorage.setItem(LS_SETTINGS, JSON.stringify(s));
-  return s;
-}
-
 function toTimestampToday(timeStr) {
   // input "HH:MM" (24hr) from <input type=time>, returns ms for today (wrap next day)
   const [h,m] = timeStr.split(':').map(Number);
@@ -91,7 +87,13 @@ function createSchedule(settings) {
   let start = toTimestampToday(settings.startTime);
   let end = toTimestampToday(settings.endTime);
   if (end <= start) end += 24*3600*1000;
-  const totalMinutes = Math.round((end - start)/60000);
+  // After midnight, an overnight window began yesterday.
+  const day = 24*3600*1000;
+  if (nowMs() < start && nowMs() < end - day) { start -= day; end -= day; }
+  // schedule from max(start, now) so the plan never runs past the end time
+  const startNow = Math.max(start, nowMs());
+  if (end <= startNow) return null;
+  const totalMinutes = Math.max(1, Math.round((end - startNow)/60000));
   const hours = totalMinutes/60;
 
   const perHour = { light:1.0, tipsy:1.5, drunk:2.0, obliterated:3.0 }[settings.level] || 1.5;
@@ -101,18 +103,19 @@ function createSchedule(settings) {
   const w = parseFloat(settings.weight) || 150;
   const extra = Math.floor(Math.max(0, (w - 150)/40));
   drinksAllowed += extra;
-  drinksAllowed = Math.max(1, Math.min(drinksAllowed, 40));
+  // hard cap from body weight, sex and the length of the session
+  const r = settings.sex === 'female' ? 0.66 : 0.73;
+  const safeMax = Math.floor((PLAN_BAC_LIMIT + 0.015 * hours) * w * r / (ALCOHOL_OZ_PER_DRINK * 5.14));
+  const capped = drinksAllowed > safeMax;
+  drinksAllowed = Math.max(1, Math.min(drinksAllowed, safeMax, 40));
 
   const intervalMin = (totalMinutes / drinksAllowed) * speedMultiplier;
-
-  // start scheduling from max(start, now)
-  const startNow = Math.max(start, nowMs());
   const arr = [];
   for (let i=0;i<drinksAllowed;i++){
     const t = startNow + Math.round(i * intervalMin * 60000);
     arr.push({ time: t, sent: false });
   }
-  return {arr, drinksAllowed, intervalMin, totalMinutes};
+  return {arr, drinksAllowed, intervalMin, totalMinutes, capped};
 }
 
 /* render plan UI */
@@ -143,11 +146,11 @@ function renderPlan() {
 }
 
 /* BAC calculator — Widmark formula (approx)
-   N = number of standard drinks
+   N = number of standard drinks (0.6 fl oz of alcohol each)
    r = 0.73 (male), 0.66 (female)
    W = weight in pounds
    hours = hours since first scheduled drink (or since first recorded drink)
-   BAC = (N * 5.14 / (W * r)) - 0.015 * hours
+   BAC = (N * 0.6 * 5.14 / (W * r)) - 0.015 * hours
 */
 function estimateBAC(drinksTaken, settings) {
   const W = parseFloat(settings.weight) || 150;
@@ -164,7 +167,7 @@ function estimateBAC(drinksTaken, settings) {
   })();
 
   const N = drinksTaken;
-  const bac = (N * 5.14 / (W * r)) - (0.015 * hours);
+  const bac = (N * ALCOHOL_OZ_PER_DRINK * 5.14 / (W * r)) - (0.015 * hours);
   return Math.max(0, bac);
 }
 
@@ -243,12 +246,20 @@ function startTick() {
 
 /* notification helper */
 function showNotification(title, body) {
+  // Android only allows notifications through the service worker; new Notification() throws there.
+  const show = async () => {
+    try {
+      const reg = 'serviceWorker' in navigator ? await navigator.serviceWorker.getRegistration() : null;
+      if (reg && reg.active) await reg.showNotification(title, { body, icon: './icon-192.png' });
+      else new Notification(title, { body, icon: './icon-192.png' });
+    } catch (e) { alert(body); }
+  };
   if ('Notification' in window && Notification.permission === 'granted') {
-    new Notification(title, { body, icon: './icon-192.png' });
+    show();
   } else {
     // request and fallback
     if ('Notification' in window && Notification.permission !== 'denied') {
-      Notification.requestPermission().then(p => { if (p === 'granted') new Notification(title, { body }); else alert(body); });
+      Notification.requestPermission().then(p => { if (p === 'granted') show(); else alert(body); });
     } else alert(body);
   }
 }
@@ -257,12 +268,18 @@ function showNotification(title, body) {
 startBtn.addEventListener('click', () => {
   const settings = saveSettings();
   if (!settings.startTime || !settings.endTime) { alert('Pick start and end times'); return; }
-  const {arr, drinksAllowed, intervalMin} = createSchedule(settings);
+  speedMultiplier = 1.0; // a speed change belongs to the old plan
+  const plan = createSchedule(settings);
+  if (!plan) { alert('That end time has already passed.'); return; }
+  const {arr, drinksAllowed, intervalMin, capped} = plan;
+  const last = schedule[schedule.length - 1];
+  if (last && Date.now() - last.time > 12 * 3600 * 1000) count = 0;
   schedule = arr;
   localStorage.setItem(LS_SCHEDULE, JSON.stringify(schedule));
   renderPlan();
   startTick();
-  alert(`Plan created: ${drinksAllowed} drinks — approx every ${Math.round(intervalMin)} min (speed x${speedMultiplier.toFixed(2)})`);
+  const note = capped ? ' Reduced to keep your estimated BAC within the safety limit.' : '';
+  alert(`Plan created: ${drinksAllowed} drinks — approx every ${Math.round(intervalMin)} min.${note}`);
 });
 
 clearBtn.addEventListener('click', () => {
@@ -293,25 +310,17 @@ $('speedUp').addEventListener('click', () => adjustSpeed(0.8)); // faster
 $('speedDown').addEventListener('click', () => adjustSpeed(1.25)); // slower
 
 function adjustSpeed(factor) {
+  const previous = speedMultiplier;
   speedMultiplier = Math.max(0.4, Math.min(2.5, speedMultiplier * factor));
   localStorage.setItem(LS_SPEED, String(speedMultiplier));
-  // rebuild remaining schedule starting from next unsent index
-  const settings = saveSettings();
+  saveSettings();
   if (!schedule || schedule.length === 0) return;
-  const nextIdx = schedule.findIndex(s => !s.sent);
-  if (nextIdx === -1) return;
-  const remaining = schedule.length - nextIdx;
+  // Stretch or shrink the time left before each remaining drink.
+  const ratio = speedMultiplier / previous;
   const now = nowMs();
-  // estimate remaining total minutes from original last item
-  const last = schedule[schedule.length - 1].time;
-  const remainingMinutes = Math.max(1, Math.round((last - now)/60000));
-  const intervalMin = (remainingMinutes / remaining) * speedMultiplier;
-  // rebuild times
-  for (let i=0;i<remaining;i++){
-    schedule[nextIdx + i].time = now + Math.round(i * intervalMin * 60000);
-    // keep sent flag false for those
-    schedule[nextIdx + i].sent = false;
-  }
+  schedule.forEach(item => {
+    if (!item.sent) item.time = now + Math.round(Math.max(0, item.time - now) * ratio);
+  });
   localStorage.setItem(LS_SCHEDULE, JSON.stringify(schedule));
   renderPlan();
 }
