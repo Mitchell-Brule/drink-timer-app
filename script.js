@@ -195,43 +195,53 @@ function startTick() {
       countdownEl.innerText = '--:--';
     }
 
-    // mark due items
-    for (let i=0;i<schedule.length;i++){
-      const it = schedule[i];
+    // mark due items. After the app has been closed several can be due at once:
+    // count them all, but remind only once.
+    const due = [];
+    schedule.forEach((it, i) => {
       if (!it.sent && now >= it.time - 500) {
         it.sent = true;
-        count += 1;
-        localStorage.setItem(LS_COUNT, String(count));
-        renderPlan();
+        due.push(i);
+      }
+    });
+    if (due.length) {
+      count += due.length;
+      localStorage.setItem(LS_COUNT, String(count));
+      renderPlan();
 
-        // show local notification
-        showNotification('Drink Timer', `Time for drink #${i+1} — ${format12(it.time)}`);
+      const i = due[due.length - 1];
+      const it = schedule[i];
+      const message = due.length === 1
+        ? `Time for drink #${i+1} — ${format12(it.time)}`
+        : `${due.length} planned drinks came due while the app was closed and were counted. Press − for any you did not have.`;
 
-        // flash UI class (optional)
-        document.body.classList.add('flash');
-        setTimeout(()=>document.body.classList.remove('flash'), 2500);
+      // show local notification
+      showNotification('Drink Timer', message);
 
-        // send Telegram (client or via proxy)
-        const settings = JSON.parse(localStorage.getItem(LS_SETTINGS) || '{}');
-        const proxyUrl = settings.proxyUrl;
-        const text = `Drink Timer: Time for drink #${i+1} — ${format12(it.time)}`;
-        if (proxyUrl) {
-          // recommended: proxy handles token securely
-          try {
-            await fetch(proxyUrl, {
-              method:'POST', headers:{'content-type':'application/json'},
-              body: JSON.stringify({ text })
-            });
-          } catch(e){ console.warn('proxy failed', e); }
-        } else if (settings.tgToken && settings.tgChat) {
-          // client-side send (token exposed in client) — only for quick testing
-          try {
-            const token = settings.tgToken.trim();
-            const chat = settings.tgChat.trim();
-            const url = `https://api.telegram.org/bot${token}/sendMessage?chat_id=${encodeURIComponent(chat)}&text=${encodeURIComponent(text)}`;
-            await fetch(url);
-          } catch(e){ console.warn('tg send failed', e); }
-        }
+      // flash UI class (optional)
+      document.body.classList.add('flash');
+      setTimeout(()=>document.body.classList.remove('flash'), 2500);
+
+      // send Telegram (client or via proxy)
+      const settings = JSON.parse(localStorage.getItem(LS_SETTINGS) || '{}');
+      const proxyUrl = settings.proxyUrl;
+      const text = `Drink Timer: ${message}`;
+      if (proxyUrl) {
+        // recommended: proxy handles token securely
+        try {
+          await fetch(proxyUrl, {
+            method:'POST', headers:{'content-type':'application/json'},
+            body: JSON.stringify({ text })
+          });
+        } catch(e){ console.warn('proxy failed', e); }
+      } else if (settings.tgToken && settings.tgChat) {
+        // client-side send (token exposed in client) — only for quick testing
+        try {
+          const token = settings.tgToken.trim();
+          const chat = settings.tgChat.trim();
+          const url = `https://api.telegram.org/bot${token}/sendMessage?chat_id=${encodeURIComponent(chat)}&text=${encodeURIComponent(text)}`;
+          await fetch(url);
+        } catch(e){ console.warn('tg send failed', e); }
       }
     }
 
