@@ -5,13 +5,20 @@ const LS_SETTINGS = 'dt_v3_settings';
 const LS_SCHEDULE = 'dt_v3_schedule';
 const LS_COUNT = 'dt_v3_count';
 const LS_SPEED = 'dt_v3_speed';
-const LS_SINCE = 'dt_v3_since'; // time of the first drink being counted
+const LS_LOG = 'dt_v4_log'; // time of every counted drink
 
 /* Safety limits. A plan never schedules more drinks than would reach this estimated BAC. */
 const PLAN_BAC_LIMIT = 0.15;
 const ALCOHOL_OZ_PER_DRINK = 0.6; // one standard drink
 /* Widmark's body-water ratios (the usual published averages). */
 const widmarkR = sex => sex === 'female' ? 0.55 : 0.68;
+const ELIMINATION_PER_HOUR = 0.015;
+const MIN_WEIGHT = 70, MAX_WEIGHT = 500; // lb; outside this the box was mistyped
+const validWeight = w => parseFloat(w) >= MIN_WEIGHT && parseFloat(w) <= MAX_WEIGHT;
+/* Without a usable weight, assume a small person so the estimate cannot read low. */
+const bodyWeight = settings => validWeight(settings.weight) ? parseFloat(settings.weight) : 100;
+const perDrink = settings => ALCOHOL_OZ_PER_DRINK * 5.14 /
+  (bodyWeight(settings) * widmarkR(validWeight(settings.weight) ? settings.sex : 'female'));
 
 const $ = id => document.getElementById(id);
 
@@ -33,20 +40,26 @@ const bacLabelEl = $('bacLabel');
 
 let schedule = [];     // {time:timestamp, sent:boolean}
 let tickInterval = null;
-let count = parseInt(localStorage.getItem(LS_COUNT) || '0');
 let speedMultiplier = parseFloat(localStorage.getItem(LS_SPEED) || '1.0'); // <1 = faster, >1 = slower
 
-let since = parseInt(localStorage.getItem(LS_SINCE) || '0');
+let log = [];  // time of every counted drink, oldest first
+let count = 0; // log.length
 
-/* Every change to the count goes through here, so the elimination clock follows the drinks, not the plan. */
-function setCount(n, at = Date.now()) {
-  count = Math.max(0, n);
-  since = count ? Math.min(since || at, at) : 0;
+function readLog() {
+  log = JSON.parse(localStorage.getItem(LS_LOG) || '[]');
+  count = log.length;
+}
+
+/* Every change to the drinks goes through here. */
+function setLog(times) {
+  log = times.slice().sort((a, b) => a - b);
+  count = log.length;
+  localStorage.setItem(LS_LOG, JSON.stringify(log));
   localStorage.setItem(LS_COUNT, String(count));
-  localStorage.setItem(LS_SINCE, String(since));
   drinksCountEl.innerText = count;
 }
 
+readLog();
 drinksCountEl.innerText = count;
 
 /* load settings if any */
@@ -63,12 +76,26 @@ if (saved.tgChat) $('tgChat').value = saved.tgChat;
 /* load schedule */
 const savedSchedule = JSON.parse(localStorage.getItem(LS_SCHEDULE) || 'null');
 if (savedSchedule) schedule = savedSchedule;
+/* counts saved by the old version have no times: date them from their plan, or from now */
+if (localStorage.getItem(LS_LOG) === null) {
+  const old = parseInt(localStorage.getItem(LS_COUNT) || '0') || 0;
+  const stale = schedule.length && Date.now() - schedule[schedule.length - 1].time > 12 * 3600 * 1000;
+  const at = Math.min(schedule.length ? schedule[0].time : Date.now(), Date.now());
+  setLog(stale ? [] : Array(old).fill(at));
+}
+/* a plan saved by the old version may be over the limit */
+if (schedule.length) trimPlan(storedSettings());
+/* drinks that wore off long ago belong to another night */
+if (count && Date.now() - log[count - 1] > 12 * 3600 * 1000 && estimateBAC(storedSettings()) === 0) setLog([]);
 if (schedule.length || count) { renderPlan(); startTick(); }
-// counts saved before `since` existed started with their plan
-if (count && !since) setCount(count, Math.min(schedule.length ? schedule[0].time : Date.now(), Date.now()));
 
-/* a plan that ended more than 12 h ago belongs to another night */
-if (schedule.length && Date.now() - schedule[schedule.length - 1].time > 12 * 3600 * 1000) setCount(0);
+/* another tab or the installed app changed the drinks: use that, don't overwrite it */
+window.addEventListener('storage', () => {
+  readLog();
+  schedule = JSON.parse(localStorage.getItem(LS_SCHEDULE) || '[]');
+  speedMultiplier = parseFloat(localStorage.getItem(LS_SPEED) || '1.0');
+  drinksCountEl.innerText = count;
+});
 
 /* ask notification permission early */
 if ('Notification' in window && Notification.permission === 'default') {
@@ -96,22 +123,24 @@ function format12(ts) {
 }
 
 /* The planned drinks that fit: each one is kept only if having it, on top of what is already
-   counted and the drinks kept before it, leaves the estimate at or under the limit. */
+   counted and the drinks kept before it, leaves the estimate at or under the limit.
+   Drinks that came due a while ago are kept, because they are about to be counted. */
 function fitUnderLimit(items, settings) {
-  const one = ALCOHOL_OZ_PER_DRINK * 5.14 / ((parseFloat(settings.weight) || 150) * widmarkR(settings.sex));
-  let bac = estimateBAC(count, settings);
-  let at = nowMs();
+  const one = perDrink(settings);
+  const now = nowMs();
+  let bac = estimateBAC(settings);
+  let at = now;
   return items.filter(it => {
     const then = Math.max(at, it.time);
-    const left = Math.max(0, bac - 0.015 * (then - at) / 3600000);
-    if (left + one > PLAN_BAC_LIMIT) return false;
+    const left = Math.max(0, bac - ELIMINATION_PER_HOUR * (then - at) / 3600000);
+    if (it.time > now - 60000 && left + one > PLAN_BAC_LIMIT) return false;
     bac = left + one;
     at = then;
     return true;
   });
 }
 
-const storedSettings = () => JSON.parse(localStorage.getItem(LS_SETTINGS) || '{}');
+function storedSettings() { return JSON.parse(localStorage.getItem(LS_SETTINGS) || '{}'); }
 
 /* Drop pending drinks that no longer fit. Returns how many went. */
 function trimPlan(settings) {
@@ -180,23 +209,22 @@ function renderPlan() {
   });
 
   drinksCountEl.innerText = count;
-  localStorage.setItem(LS_COUNT, String(count));
   localStorage.setItem(LS_SPEED, String(speedMultiplier));
 }
 
-/* BAC calculator — Widmark formula (approx)
-   N = number of standard drinks (0.6 fl oz of alcohol each)
-   r = 0.68 (male), 0.55 (female)
-   W = weight in pounds
-   hours = hours since the first counted drink
-   BAC = (N * 0.6 * 5.14 / (W * r)) - 0.015 * hours
-*/
-function estimateBAC(drinksTaken, settings) {
-  const W = parseFloat(settings.weight) || 150;
-  const r = widmarkR(settings.sex);
-  const hours = since ? Math.max(0, (Date.now() - since) / 3600000) : 0;
-  const bac = (drinksTaken * ALCOHOL_OZ_PER_DRINK * 5.14 / (W * r)) - (0.015 * hours);
-  return Math.max(0, bac);
+/* BAC estimate, Widmark formula (approximate), drink by drink:
+   each drink adds 0.6 fl oz alcohol * 5.14 / (weight lb * r), r = 0.68 (male), 0.55 (female),
+   and 0.015 per hour comes off only while there is something to eliminate. */
+function estimateBAC(settings) {
+  const one = perDrink(settings);
+  const now = nowMs();
+  let bac = 0, at = 0;
+  for (const t of log) {
+    const then = Math.min(t, now); // the clock may have been set back
+    bac = Math.max(0, bac - ELIMINATION_PER_HOUR * (then - at) / 3600000) + one;
+    at = then;
+  }
+  return log.length ? Math.max(0, bac - ELIMINATION_PER_HOUR * (now - at) / 3600000) : 0;
 }
 
 function bacLabel(bac) {
@@ -233,7 +261,7 @@ function startTick() {
       }
     });
     if (due.length) {
-      setCount(count + due.length, schedule[due[0]].time);
+      setLog(log.concat(due.map(i => schedule[i].time)));
       renderPlan();
 
       const i = due[due.length - 1];
@@ -274,7 +302,7 @@ function startTick() {
 
     // update BAC display
     const settings = JSON.parse(localStorage.getItem(LS_SETTINGS) || '{}');
-    const bac = estimateBAC(count, settings);
+    const bac = estimateBAC(settings);
     bacValEl.innerText = bac.toFixed(3);
     bacLabelEl.innerText = bacLabel(bac);
 
@@ -303,11 +331,12 @@ function showNotification(title, body) {
 
 /* UI actions */
 startBtn.addEventListener('click', () => {
+  if (!validWeight($('weight').value)) { alert(`Enter your weight in pounds (${MIN_WEIGHT} to ${MAX_WEIGHT}).`); return; }
   const settings = saveSettings();
   if (!settings.startTime || !settings.endTime) { alert('Pick start and end times'); return; }
   speedMultiplier = 1.0; // a speed change belongs to the old plan
   // Drinks that have fully worn off belong to an earlier session.
-  if (count && estimateBAC(count, settings) === 0) setCount(0);
+  if (count && estimateBAC(settings) === 0) setLog([]);
   const plan = createSchedule(settings);
   if (!plan) { alert('That end time has already passed.'); return; }
   const {arr, drinksAllowed, intervalMin, capped} = plan;
@@ -333,12 +362,12 @@ clearBtn.addEventListener('click', () => {
 });
 
 addDrinkBtn.addEventListener('click', () => {
-  setCount(count + 1); // always recorded: leaving one out would make the estimate read low
+  setLog(log.concat(nowMs())); // always recorded: leaving one out would make the estimate read low
   const settings = storedSettings();
   const dropped = trimPlan(settings);
   renderPlan();
   startTick();
-  const bac = estimateBAC(count, settings);
+  const bac = estimateBAC(settings);
   if (dropped) {
     alert(`Drink recorded. Removed ${dropped} planned drink${dropped === 1 ? '' : 's'}: with this one, ${dropped === 1 ? 'it' : 'they'} would take your estimated BAC past ${PLAN_BAC_LIMIT}.`);
   } else if (bac > PLAN_BAC_LIMIT) {
@@ -346,12 +375,12 @@ addDrinkBtn.addEventListener('click', () => {
   }
 });
 undoDrinkBtn.addEventListener('click', () => {
-  setCount(count - 1);
+  setLog(log.slice(0, -1));
   renderPlan();
 });
 resetCountBtn.addEventListener('click', () => {
   if (!confirm('Reset drinks consumed to 0?')) return;
-  setCount(0); renderPlan();
+  setLog([]); renderPlan();
 });
 
 /* speed controls — adjust speedMultiplier and rebuild schedule from now for remaining drinks */
@@ -360,7 +389,7 @@ $('speedDown').addEventListener('click', () => adjustSpeed(1.25)); // slower
 
 function adjustSpeed(factor) {
   const next = Math.max(0.4, Math.min(2.5, speedMultiplier * factor));
-  const settings = saveSettings();
+  const settings = storedSettings();
   // Stretch or shrink the time left before each remaining drink.
   const ratio = next / speedMultiplier;
   const now = nowMs();
