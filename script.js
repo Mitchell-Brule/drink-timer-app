@@ -62,7 +62,8 @@ if (saved.tgChat) $('tgChat').value = saved.tgChat;
 
 /* load schedule */
 const savedSchedule = JSON.parse(localStorage.getItem(LS_SCHEDULE) || 'null');
-if (savedSchedule && savedSchedule.length) { schedule = savedSchedule; renderPlan(); startTick(); }
+if (savedSchedule) schedule = savedSchedule;
+if (schedule.length || count) { renderPlan(); startTick(); }
 // counts saved before `since` existed started with their plan
 if (count && !since) setCount(count, Math.min(schedule.length ? schedule[0].time : Date.now(), Date.now()));
 
@@ -94,6 +95,32 @@ function format12(ts) {
   return `${h}:${String(m).padStart(2,'0')} ${ampm}`;
 }
 
+/* The planned drinks that fit: each one is kept only if having it, on top of what is already
+   counted and the drinks kept before it, leaves the estimate at or under the limit. */
+function fitUnderLimit(items, settings) {
+  const one = ALCOHOL_OZ_PER_DRINK * 5.14 / ((parseFloat(settings.weight) || 150) * widmarkR(settings.sex));
+  let bac = estimateBAC(count, settings);
+  let at = nowMs();
+  return items.filter(it => {
+    const then = Math.max(at, it.time);
+    const left = Math.max(0, bac - 0.015 * (then - at) / 3600000);
+    if (left + one > PLAN_BAC_LIMIT) return false;
+    bac = left + one;
+    at = then;
+    return true;
+  });
+}
+
+const storedSettings = () => JSON.parse(localStorage.getItem(LS_SETTINGS) || '{}');
+
+/* Drop pending drinks that no longer fit. Returns how many went. */
+function trimPlan(settings) {
+  const pending = schedule.filter(s => !s.sent);
+  const keep = new Set(fitUnderLimit(pending, settings));
+  schedule = schedule.filter(s => s.sent || keep.has(s));
+  return pending.length - keep.size;
+}
+
 /* schedule creation logic (lbs, adjusted by level & weight) */
 function createSchedule(settings) {
   let start = toTimestampToday(settings.startTime);
@@ -115,31 +142,31 @@ function createSchedule(settings) {
   const w = parseFloat(settings.weight) || 150;
   const extra = Math.floor(Math.max(0, (w - 150)/40));
   drinksAllowed += extra;
-  // hard cap from body weight, sex, the length of the session and what is already in the system
-  const r = widmarkR(settings.sex);
-  const room = PLAN_BAC_LIMIT - estimateBAC(count, settings) + 0.015 * hours;
-  const safeMax = Math.max(0, Math.floor(room * w * r / (ALCOHOL_OZ_PER_DRINK * 5.14)));
-  const capped = drinksAllowed > safeMax;
-  drinksAllowed = Math.min(drinksAllowed, safeMax, 40);
+  drinksAllowed = Math.min(drinksAllowed, 40);
 
   const intervalMin = (totalMinutes / drinksAllowed) * speedMultiplier;
-  const arr = [];
+  const wanted = [];
   for (let i=0;i<drinksAllowed;i++){
     const t = startNow + Math.round(i * intervalMin * 60000);
-    arr.push({ time: t, sent: false });
+    wanted.push({ time: t, sent: false });
   }
-  return {arr, drinksAllowed, intervalMin, totalMinutes, capped};
+  // safety cap: counts body weight, sex, timing and what is already in the system
+  const arr = fitUnderLimit(wanted, settings);
+  return {arr, drinksAllowed: arr.length, intervalMin, totalMinutes, capped: arr.length < wanted.length};
 }
 
 /* render plan UI */
 function renderPlan() {
-  if (!schedule || schedule.length === 0) {
+  localStorage.setItem(LS_SCHEDULE, JSON.stringify(schedule));
+  if (!schedule.length && !count) {
     planSection.classList.add('hidden');
     return;
   }
   planSection.classList.remove('hidden');
   const first = schedule[0], last = schedule[schedule.length-1];
-  planSummary.innerText = `${schedule.length} drinks • ${format12(first.time)} → ${format12(last.time)}`;
+  planSummary.innerText = first
+    ? `${schedule.length} drinks • ${format12(first.time)} → ${format12(last.time)}`
+    : 'No drinks planned';
   planSub.innerText = `Speed x${speedMultiplier.toFixed(2)} • Saved profile auto-filled next time.`;
 
   scheduleList.innerHTML = '';
@@ -153,7 +180,6 @@ function renderPlan() {
   });
 
   drinksCountEl.innerText = count;
-  localStorage.setItem(LS_SCHEDULE, JSON.stringify(schedule));
   localStorage.setItem(LS_COUNT, String(count));
   localStorage.setItem(LS_SPEED, String(speedMultiplier));
 }
@@ -285,13 +311,16 @@ startBtn.addEventListener('click', () => {
   const plan = createSchedule(settings);
   if (!plan) { alert('That end time has already passed.'); return; }
   const {arr, drinksAllowed, intervalMin, capped} = plan;
-  // at the limit: keep what happened, drop the reminders still pending
+  // nothing fits: keep what happened, drop the reminders still pending
   schedule = drinksAllowed ? arr : schedule.filter(s => s.sent);
   localStorage.setItem(LS_SCHEDULE, JSON.stringify(schedule));
   renderPlan();
   startTick();
   const note = capped ? ' Reduced to keep your estimated BAC within the safety limit.' : '';
-  if (!drinksAllowed) { alert('You are already at the safety limit. No more drinks planned. Switch to water.'); return; }
+  if (!drinksAllowed) {
+    alert(`No drinks planned: even one more would take your estimated BAC past ${PLAN_BAC_LIMIT}. Switch to water.`);
+    return;
+  }
   alert(`Plan created: ${drinksAllowed} drinks — approx every ${Math.round(intervalMin)} min.${note}`);
 });
 
@@ -300,12 +329,21 @@ clearBtn.addEventListener('click', () => {
   schedule = [];
   localStorage.removeItem(LS_SCHEDULE);
   renderPlan();
-  if (tickInterval) clearInterval(tickInterval);
+  if (!count && tickInterval) clearInterval(tickInterval);
 });
 
 addDrinkBtn.addEventListener('click', () => {
-  setCount(count + 1);
+  setCount(count + 1); // always recorded: leaving one out would make the estimate read low
+  const settings = storedSettings();
+  const dropped = trimPlan(settings);
   renderPlan();
+  startTick();
+  const bac = estimateBAC(count, settings);
+  if (dropped) {
+    alert(`Drink recorded. Removed ${dropped} planned drink${dropped === 1 ? '' : 's'}: with this one, ${dropped === 1 ? 'it' : 'they'} would take your estimated BAC past ${PLAN_BAC_LIMIT}.`);
+  } else if (bac > PLAN_BAC_LIMIT) {
+    alert(`Drink recorded. Your estimated BAC is ${bac.toFixed(3)}, over the ${PLAN_BAC_LIMIT} limit. Stop drinking and switch to water.`);
+  }
 });
 undoDrinkBtn.addEventListener('click', () => {
   setCount(count - 1);
@@ -321,18 +359,23 @@ $('speedUp').addEventListener('click', () => adjustSpeed(0.8)); // faster
 $('speedDown').addEventListener('click', () => adjustSpeed(1.25)); // slower
 
 function adjustSpeed(factor) {
-  const previous = speedMultiplier;
-  speedMultiplier = Math.max(0.4, Math.min(2.5, speedMultiplier * factor));
-  localStorage.setItem(LS_SPEED, String(speedMultiplier));
-  saveSettings();
-  if (!schedule || schedule.length === 0) return;
+  const next = Math.max(0.4, Math.min(2.5, speedMultiplier * factor));
+  const settings = saveSettings();
   // Stretch or shrink the time left before each remaining drink.
-  const ratio = speedMultiplier / previous;
+  const ratio = next / speedMultiplier;
   const now = nowMs();
-  schedule.forEach(item => {
-    if (!item.sent) item.time = now + Math.round(Math.max(0, item.time - now) * ratio);
-  });
-  localStorage.setItem(LS_SCHEDULE, JSON.stringify(schedule));
+  const moved = schedule.map(item => item.sent ? item
+    : { ...item, time: now + Math.round(Math.max(0, item.time - now) * ratio) });
+  const pending = moved.filter(s => !s.sent);
+  if (factor < 1 && fitUnderLimit(pending, settings).length < pending.length) {
+    alert(`Can't speed up: having the remaining drinks that soon would take your estimated BAC past ${PLAN_BAC_LIMIT}.`);
+    return;
+  }
+  speedMultiplier = next;
+  localStorage.setItem(LS_SPEED, String(speedMultiplier));
+  if (!schedule.length) return;
+  schedule = moved;
+  trimPlan(settings);
   renderPlan();
 }
 
