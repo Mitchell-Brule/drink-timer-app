@@ -1,4 +1,4 @@
-const CACHE_NAME = 'drink-timer-v4';
+const CACHE_NAME = 'drink-timer-v5';
 const FILES = ['./','./index.html','./style.css','./script.js','./manifest.json','./icon-192.png','./icon-512.png'];
 
 self.addEventListener('install', evt => {
