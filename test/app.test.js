@@ -70,7 +70,11 @@ test('accounts and plans over HTTP', async t => {
   assert.equal((await call('POST', '/api/drink', {})).data.night.had.length, 2);
   assert.equal((await call('POST', '/api/undo', {})).data.night.had.length, 1);
   assert.equal((await call('POST', '/api/stop', {})).data.night.drinks.length, 0);
-  assert.equal((await call('POST', '/api/drink', {})).data.night.drinks.length, 0, 'stays stopped');
+  let over;
+  for (let i = 0; i < 6; i++) over = (await call('POST', '/api/drink', {})).data.night;
+  assert.equal(over.drinks.length, 0, 'stays stopped');
+  assert.ok(over.warning, 'warns once far past the plan');
+  assert.ok(over.water.length, 'still reminds about water after stopping');
   assert.equal((await call('POST', '/api/subscribe', { endpoint: 'https://127.0.0.1/x', keys: { p256dh: 'a', auth: 'b' } })).status, 400);
   await tick();
   assert.equal((await call('GET', '/server.js')).status, 404);
@@ -85,4 +89,36 @@ test('accounts and plans over HTTP', async t => {
   assert.equal((await call('DELETE', '/api/account', {})).status, 200);
   assert.equal(db.prepare('SELECT count(*) n FROM users').get().n, 0);
   assert.equal(db.prepare('SELECT count(*) n FROM sessions').get().n, 0);
+});
+
+test('past the limit: the screen is told, and water reminders keep coming', () => {
+  const { warningFor, waterUntilBed } = require('../plan');
+  const at = base.start;
+  const none = makePlan(base, Array(MAX_DRINKS.male).fill(at), at);
+  assert.equal(none.drinks.length, 0);
+  assert.ok(none.water.length >= 4, 'water reminders even with no drinks left');
+  none.water.forEach((t, i) => assert.ok(t > at && t < base.bed && (!i || t > none.water[i - 1])));
+  assert.equal(makePlan(base, [], base.bed).water.length, 0, 'nobody who had nothing gets reminders');
+  assert.equal(warningFor(base, [], at), null);
+  assert.equal(warningFor(base, Array(5).fill(at), at), 'over');
+  assert.equal(warningFor(base, Array(9).fill(at), at), 'danger');
+  assert.equal(warningFor(base, Array(8).fill(at - 12 * H), at), 'over', 'over the drink count after it wore off');
+  assert.deepEqual(waterUntilBed(base.bed, base.bed), []);
+});
+
+test('start times after midnight typed in the evening mean later tonight', () => {
+  const src = fs.readFileSync(path.join(__dirname, '../public/app.js'), 'utf8');
+  const code = /function nightTimes[\s\S]*?\r?\n}/.exec(src)[0];
+  const nightAt = (nowArgs, start, bed) => {
+    const now = new Date(...nowArgs).getTime();
+    class FakeDate extends Date {
+      constructor(...a) { super(...(a.length ? a : [now])); }
+      static now() { return now; }
+    }
+    const out = new Function('Date', code + '; return nightTimes;')(FakeDate)(start, bed);
+    return [new Date(out.start), new Date(out.bed)].map(d => `${d.getDate()} ${d.getHours()}:${d.getMinutes()}`);
+  };
+  assert.deepEqual(nightAt([2027, 1, 10, 23, 0], '00:30', '03:00'), ['11 0:30', '11 3:0']);
+  assert.deepEqual(nightAt([2027, 1, 10, 19, 0], '20:00', '01:00'), ['10 20:0', '11 1:0']);
+  assert.deepEqual(nightAt([2027, 1, 11, 0, 30], '20:00', '01:00'), ['10 20:0', '11 1:0']);
 });

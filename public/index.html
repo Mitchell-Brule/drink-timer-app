@@ -40,7 +40,7 @@
       </div>
       <label>Tolerance <output name="tolOut">5</output> / 10
         <input name="tolerance" type="range" min="0" max="10" value="5"></label>
-      <label>How drunk <output name="tarOut">4</output> / 10
+      <label>How buzzed <output name="tarOut">4</output> / 10
         <input name="target" type="range" min="1" max="10" value="4"></label>
       <button>Plan my night</button>
     </form>
@@ -52,6 +52,8 @@
         <div><span>Had</span><b id="had">0</b></div>
         <div><span>Est. BAC</span><b id="bac">0.000</b></div>
       </div>
+      <p id="warning" role="alert" hidden></p>
+      <p class="small">Planned drinks are counted when their time comes. Skipped one? Tap Undo. Use + only for extra ones.</p>
       <div class="buttons">
         <button type="button" data-act="drink">+ I had another</button>
         <button type="button" data-act="undo" class="quiet">Undo</button>

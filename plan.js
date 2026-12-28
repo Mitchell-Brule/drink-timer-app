@@ -41,6 +41,14 @@ function targetBac(target, tolerance) {
   return Math.min(BAC_CAP, base * (1 + (tolerance - 5) * 0.03));
 }
 
+/* What the screen must say out loud. Logged drinks can go far past anything the plan allows. */
+function warningFor(profile, had, now) {
+  const bac = bacAt(profile, had, now);
+  if (bac >= 0.15) return 'danger';
+  if (bac >= BAC_CAP || had.length > MAX_DRINKS[profile.sex]) return 'over';
+  return null;
+}
+
 function validate(input) {
   const num = (v, lo, hi, label) => {
     const n = Number(v);
@@ -59,6 +67,15 @@ function validate(input) {
   if (p.bed <= p.start) throw new Error('Bedtime must be after your start time.');
   if (p.bed - p.start > 16 * HOUR) throw new Error('Start and bedtime are more than 16 hours apart.');
   return p;
+}
+
+/* Water on its own, about hourly until bed, for when there are no more drinks to plan around. */
+function waterUntilBed(from, bed) {
+  const times = [];
+  const last = bed - 15 * MIN;
+  for (let t = from + 20 * MIN; t < last - 30 * MIN; t += HOUR) times.push(Math.round(t));
+  if (last > from) times.push(last);
+  return times;
 }
 
 /* Plan the drinks still to come. `had` = times of drinks already taken tonight. */
@@ -92,6 +109,7 @@ function makePlan(input, had = [], now = 0) {
     return Math.round((d.at + next) / 2);
   });
   if (drinks.length) water.push(p.bed - 15 * MIN);
+  else if (all.length) water.push(...waterUntilBed(Math.max(from, all[all.length - 1]), p.bed));
 
   const hours = [];
   for (let h = p.start; h < p.bed; h += HOUR) {
@@ -112,4 +130,4 @@ function makePlan(input, had = [], now = 0) {
   };
 }
 
-module.exports = { makePlan, validate, bacAt, targetBac, perDrink, SETTINGS, BAC_CAP, MAX_DRINKS };
+module.exports = { makePlan, waterUntilBed, warningFor, validate, bacAt, targetBac, perDrink, SETTINGS, BAC_CAP, MAX_DRINKS };

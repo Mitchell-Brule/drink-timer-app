@@ -7,13 +7,20 @@ async function api(method, path, body) {
   const res = await fetch('/api/' + path, {
     method, headers: body ? { 'Content-Type': 'application/json' } : {},
     body: body && JSON.stringify(body),
-  });
+  }).catch(() => { throw Object.assign(new Error('No connection. Check your signal and try again.'), { offline: true }); });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw Object.assign(new Error(data.error || 'No connection.'), { status: res.status });
   return data;
 }
 
+const WARNINGS = {
+  over: 'You are past tonight\'s limit. Stop drinking, switch to water, stay with friends and do not drive.',
+  danger: 'Your estimated BAC is very high. Stop now and do not be alone. If someone cannot be woken or is breathing oddly, call 911.',
+};
+
+let offline = false;
 function fail(e) {
+  offline = Boolean(e?.offline);
   $('error').textContent = e ? e.message : '';
   $('error').hidden = !e;
   if (e) $('error').scrollIntoView({ block: 'nearest' });
@@ -37,6 +44,10 @@ function nightTimes(startText, bedText) {
   const at = text => { const [h, m] = text.split(':').map(Number); const d = new Date(); d.setHours(h, m, 0, 0); return d; };
   const start = at(startText), bed = at(bedText);
   if (bed <= start) bed.setDate(bed.getDate() + 1);
+  // in the evening, "start 00:30, bed 03:00" means later tonight
+  else if (bed.getTime() <= Date.now() && start.getHours() < 12 && new Date().getHours() >= 12) {
+    start.setDate(start.getDate() + 1); bed.setDate(bed.getDate() + 1);
+  }
   const earlierBed = new Date(bed); earlierBed.setDate(earlierBed.getDate() - 1);
   if (Date.now() < earlierBed.getTime() && Date.now() < start.getTime()) {
     start.setDate(start.getDate() - 1); bed.setDate(bed.getDate() - 1);
@@ -51,6 +62,8 @@ function render(next) {
   const upcoming = night.drinks[0];
   $('nightTitle').textContent = night.setting;
   $('next').textContent = upcoming ? time(upcoming.at) : 'Done';
+  $('warning').textContent = WARNINGS[night.warning] || '';
+  $('warning').hidden = !night.warning;
   $('had').textContent = night.had.length;
   $('bac').textContent = night.bac.toFixed(3);
 
@@ -182,4 +195,4 @@ run(async () => {
   await load();
 })();
 
-setInterval(() => { if (!$('app').hidden && night && !document.hidden) api('GET', 'me').then(me => render(me.night)).catch(fail); }, 30000);
+setInterval(() => { if (!$('app').hidden && night && !document.hidden) api('GET', 'me').then(me => { if (offline) fail(null); render(me.night); }).catch(fail); }, 30000);

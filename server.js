@@ -7,7 +7,7 @@ const crypto = require('node:crypto');
 const { promisify } = require('node:util');
 const { DatabaseSync } = require('node:sqlite');
 const webpush = require('web-push');
-const { makePlan, validate, bacAt, SETTINGS } = require('./plan');
+const { makePlan, validate, bacAt, waterUntilBed, warningFor, SETTINGS } = require('./plan');
 
 const scrypt = promisify(crypto.scrypt);
 const PORT = Number(process.env.PORT || 8140);
@@ -101,6 +101,7 @@ function view(night) {
   if (!night) return null;
   const now = Date.now();
   return { ...night.plan, had: night.had, stopped: Boolean(night.stopped),
+    warning: warningFor(night.profile, night.had, now),
     bac: Number(bacAt(night.profile, night.had, now).toFixed(3)) };
 }
 
@@ -124,8 +125,8 @@ async function tick() {
     saveNight(user.id, night);
     const next = night.plan.drinks[0];
     if (due.length) {
-      await push(user.id, `Drink ${night.had.length} time`,
-        next ? 'Sip it. Water comes next.' : 'That is your last one tonight. Water from here.');
+      await push(user.id, `Drink ${night.had.length} is OK now`,
+        next ? 'Only if you want it. Take it slow, water comes next.' : 'That is your last one tonight. Water from here.');
     } else {
       await push(user.id, 'Water break', 'Have a full glass of water.');
     }
@@ -229,6 +230,7 @@ const routes = {
   'POST /api/stop': req => change(req, night => {
     night.stopped = true;
     night.plan.drinks = [];
+    night.plan.water = waterUntilBed(Date.now(), night.profile.bed);
   }),
 
   'POST /api/subscribe': (req, res, body) => {
