@@ -125,8 +125,8 @@ async function tick() {
     saveNight(user.id, night);
     const next = night.plan.drinks[0];
     if (due.length) {
-      await push(user.id, `Drink ${night.had.length} is OK now`,
-        next ? 'Only if you want it. Take it slow, water comes next.' : 'That is your last one tonight. Water from here.');
+      await push(user.id, `Planned time for drink ${night.had.length}`,
+        next ? 'Skipping it is fine. Tap Undo if you do. Water comes next.' : 'That is the last one in the plan. Water from here.');
     } else {
       await push(user.id, 'Water break', 'Have a full glass of water.');
     }

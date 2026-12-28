@@ -14,7 +14,7 @@ async function api(method, path, body) {
 }
 
 const WARNINGS = {
-  over: 'You are past tonight\'s limit. Stop drinking, switch to water, stay with friends and do not drive.',
+  over: 'You have had more than this app will plan for. Stop drinking, switch to water, stay with friends and do not drive.',
   danger: 'Your estimated BAC is very high. Stop now and do not be alone. If someone cannot be woken or is breathing oddly, call 911.',
 };
 
@@ -45,7 +45,7 @@ function nightTimes(startText, bedText) {
   const start = at(startText), bed = at(bedText);
   if (bed <= start) bed.setDate(bed.getDate() + 1);
   // in the evening, "start 00:30, bed 03:00" means later tonight
-  else if (bed.getTime() <= Date.now() && start.getHours() < 12 && new Date().getHours() >= 12) {
+  else if (bed.getTime() <= Date.now() && start.getHours() < 6 && new Date().getHours() >= 12) {
     start.setDate(start.getDate() + 1); bed.setDate(bed.getDate() + 1);
   }
   const earlierBed = new Date(bed); earlierBed.setDate(earlierBed.getDate() - 1);
