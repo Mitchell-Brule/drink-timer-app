@@ -79,19 +79,19 @@ function waterUntilBed(from, bed) {
 }
 
 /* Plan the drinks still to come. `had` = times of drinks already taken tonight. */
-function makePlan(input, had = [], now = 0) {
+function makePlan(input, had = [], now = 0, { notBefore = 0, maxNew = Infinity } = {}) {
   const p = validate(input);
   const s = SETTINGS[p.setting];
   const goal = targetBac(p.target, p.tolerance);
   const lastCall = p.bed - s.windDown * MIN;
-  const from = Math.max(p.start, now);
+  const from = Math.max(p.start, now, notBefore);
   const all = [...had].sort((a, b) => a - b);
   const drinks = [];
   const one = perDrink(p);
   const maxDrinks = MAX_DRINKS[p.sex];
   const leaveAt = p.start + (s.preload ? 60 * MIN : 0);
 
-  for (let t = from; t <= lastCall && all.length < maxDrinks; t += 5 * MIN) {
+  for (let t = from; t <= lastCall && all.length < maxDrinks && drinks.length < maxNew; t += 5 * MIN) {
     const preloading = s.preload && t < leaveAt;
     if (preloading && all.length >= s.preload) continue;
     const last = all.length ? all[all.length - 1] : -Infinity;

@@ -22,7 +22,9 @@ db.exec(`PRAGMA foreign_keys = ON;
 CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY, email TEXT UNIQUE NOT NULL, hash TEXT NOT NULL,
   profile TEXT, night TEXT);
 CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, user INTEGER REFERENCES users ON DELETE CASCADE, expires INTEGER);
-CREATE TABLE IF NOT EXISTS subs(endpoint TEXT PRIMARY KEY, user INTEGER REFERENCES users ON DELETE CASCADE, sub TEXT);`);
+CREATE TABLE IF NOT EXISTS subs(endpoint TEXT PRIMARY KEY, user INTEGER REFERENCES users ON DELETE CASCADE, sub TEXT);
+CREATE TABLE IF NOT EXISTS nights(user INTEGER REFERENCES users ON DELETE CASCADE, start INTEGER, setting TEXT,
+  planned INTEGER, had INTEGER, peak REAL, PRIMARY KEY(user, start));`);
 
 /* VAPID keys: from the environment, else made once and kept with the data. */
 const keyFile = path.join(DATA, 'vapid.json');
@@ -91,11 +93,28 @@ function settle(night, now = Date.now()) {
   return { night, due, water };
 }
 
+/* Each skipped drink means one fewer for the rest of the night, and a full gap before the next one. */
 function replan(night, now = Date.now()) {
-  const fresh = makePlan(night.profile, night.had, now);
+  let fresh = makePlan(night.profile, night.had, now);
+  if (night.skips) {
+    fresh = makePlan(night.profile, night.had, now,
+      { notBefore: night.holdUntil, maxNew: Math.max(0, fresh.drinks.length - night.skips) });
+  }
   fresh.water = fresh.water.filter(t => t > now);
   night.plan = fresh;
 }
+
+/* Keep a short record of a finished night: what was planned, what was had, and the highest estimate. */
+function archive(userId, night) {
+  if (!night?.had.length) return;
+  const had = [...night.had].sort((a, b) => a - b);
+  const peak = Math.max(...had.map(t => bacAt(night.profile, had, t)));
+  db.prepare('INSERT OR REPLACE INTO nights VALUES(?,?,?,?,?,?)').run(userId, night.profile.start,
+    SETTINGS[night.profile.setting].name, night.planned ?? null, had.length, Number(peak.toFixed(3)));
+  db.prepare('DELETE FROM nights WHERE user=? AND start NOT IN (SELECT start FROM nights WHERE user=? ORDER BY start DESC LIMIT 60)')
+    .run(userId, userId);
+}
+const history = userId => db.prepare('SELECT start, setting, planned, had, peak FROM nights WHERE user=? ORDER BY start DESC').all(userId);
 
 function view(night) {
   if (!night) return null;
@@ -119,7 +138,11 @@ async function push(userId, title, body) {
 async function tick() {
   for (const user of db.prepare('SELECT * FROM users WHERE night IS NOT NULL').all()) {
     const night = getNight(user);
-    if (Date.now() > night.profile.bed + 12 * 3600000) { saveNight(user.id, null); continue; }
+    if (Date.now() > night.profile.bed + 12 * 3600000) {
+      archive(user.id, settle(night, night.profile.bed).night);
+      saveNight(user.id, null);
+      continue;
+    }
     const { due, water } = settle(night);
     if (!due.length && !water.length) continue;
     saveNight(user.id, night);
@@ -190,6 +213,31 @@ const routes = {
     return {};
   },
 
+  'GET /api/history': req => ({ nights: history(currentUser(req).id) }),
+
+  'DELETE /api/history': req => {
+    db.prepare('DELETE FROM nights WHERE user=?').run(currentUser(req).id);
+    return { nights: [] };
+  },
+
+  'GET /api/export': req => {
+    const user = currentUser(req);
+    return { email: user.email, exported: new Date().toISOString(), profile: user.profile && JSON.parse(user.profile),
+      tonight: getNight(user), pastNights: history(user.id) };
+  },
+
+  'POST /api/password': async (req, res, body) => {
+    limit(req);
+    const user = currentUser(req);
+    if (!(await checkPassword(String(body.password || '').slice(0, 200), user.hash))) throw new Oops('Current password is wrong.', 403);
+    const next = String(body.next || '');
+    if (next.length < 8 || next.length > 200) throw new Oops('Password needs at least 8 characters.');
+    db.prepare('UPDATE users SET hash=? WHERE id=?').run(await hashPassword(next), user.id);
+    // sign out everywhere else, keep this device
+    db.prepare('DELETE FROM sessions WHERE user=? AND token<>?').run(user.id, sha(cookieToken(req)));
+    return {};
+  },
+
   'GET /api/me': req => {
     const user = currentUser(req);
     const { night } = settle(getNight(user)); // shown, not saved: tick() saves and notifies
@@ -205,8 +253,13 @@ const routes = {
     // drinks already had stay counted until they have worn off
     const old = settle(getNight(user)).night;
     const had = old && bacAt(profile, old.had, now) > 0 ? old.had : [];
+    if (old && !had.length) archive(user.id, old);
     const night = { profile, had };
     replan(night, now);
+    // still the same night: keep what was first planned
+    night.planned = had.length ? old.planned : night.plan.drinks.length;
+    // and remember when it began, so it is recorded once
+    if (had.length) night.profile = { ...profile, start: Math.min(profile.start, old.profile.start) };
     db.prepare('UPDATE users SET profile=? WHERE id=?').run(JSON.stringify(profile), user.id);
     settle(night, now);
     saveNight(user.id, night);
@@ -225,6 +278,14 @@ const routes = {
       // never hand back a drink straight away after an undo
       night.plan.drinks = night.plan.drinks.filter(d => d.at > Date.now() + 10 * 60000);
     }
+  }),
+
+  'POST /api/skip': req => change(req, night => {
+    const next = night.plan.drinks[0];
+    if (!next) throw new Oops('There is no planned drink to skip.', 409);
+    night.skips = (night.skips || 0) + 1;
+    night.holdUntil = next.at + SETTINGS[night.profile.setting].gap * 60000;
+    replan(night);
   }),
 
   'POST /api/stop': req => change(req, night => {
@@ -291,4 +352,4 @@ if (require.main === module) {
   server.listen(PORT, () => console.log(`Drink Timer on http://localhost:${PORT}`));
   setInterval(() => tick().catch(e => console.error(e)), 20000);
 }
-module.exports = { server, tick, db };
+module.exports = { server, tick, db, hashPassword };

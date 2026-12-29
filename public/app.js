@@ -55,6 +55,36 @@ function nightTimes(startText, bedText) {
   return { start: start.getTime(), bed: bed.getTime() };
 }
 
+function countdown() {
+  const at = night?.drinks[0]?.at;
+  const mins = Math.max(0, Math.round((at - Date.now()) / 60000));
+  $('countdown').textContent = !at ? '' : mins < 1 ? 'now' : mins < 60 ? `in ${mins} min` : `in ${Math.floor(mins / 60)} h ${mins % 60} min`;
+}
+
+async function loadPast() {
+  const { nights } = await api('GET', 'history');
+  $('noPast').hidden = nights.length > 0;
+  $('pastTable').hidden = $('clearPast').hidden = !nights.length;
+  $('pastRows').replaceChildren(...nights.map(n => {
+    const tr = document.createElement('tr');
+    const date = new Date(n.start).toLocaleDateString([], { month: 'short', day: 'numeric' });
+    for (const v of [date, n.planned ?? '–', n.had, n.peak.toFixed(3)])
+      tr.append(Object.assign(document.createElement('td'), { textContent: v }));
+    if (n.planned !== null && n.had > n.planned) tr.className = 'past-over';
+    tr.title = n.setting;
+    return tr;
+  }));
+}
+
+/* The friend's number never leaves the phone. */
+function buddy() {
+  const number = $('buddy').value.replace(/[^\d+]/g, '');
+  $('buddyLinks').hidden = number.length < 7;
+  const link = text => `sms:${number}?&body=${encodeURIComponent(text)}`;
+  $('smsCheck').href = link('I am out drinking tonight. Can you check on me later?');
+  $('smsHome').href = link('I need help getting home. Can you call me or come get me?');
+}
+
 function render(next) {
   night = next;
   $('night').hidden = !night;
@@ -62,6 +92,8 @@ function render(next) {
   const upcoming = night.drinks[0];
   $('nightTitle').textContent = night.setting;
   $('next').textContent = upcoming ? time(upcoming.at) : 'Done';
+  countdown();
+  $('skip').hidden = !upcoming;
   $('warning').textContent = WARNINGS[night.warning] || '';
   $('warning').hidden = !night.warning;
   $('had').textContent = night.had.length;
@@ -115,12 +147,29 @@ async function load() {
     $('who').textContent = me.email;
     fill(me.profile);
     render(me.night);
+    $('buddy').value = localStorage.getItem('dt-buddy') || '';
+    buddy();
+    await loadPast();
     pushState();
   } catch (e) {
     if (e.status !== 401) throw e;
     show(false);
   }
 }
+
+$('buddy').oninput = () => { localStorage.setItem('dt-buddy', $('buddy').value); buddy(); };
+$('clearPast').onclick = run(async () => {
+  if (!confirm('Clear the record of past nights?')) return;
+  await api('DELETE', 'history', {});
+  await loadPast();
+});
+$('passwordForm').onsubmit = run(async () => {
+  const f = $('passwordForm').elements;
+  $('passwordState').textContent = '';
+  await api('POST', 'password', { password: f.password.value, next: f.next.value });
+  $('passwordForm').reset();
+  $('passwordState').textContent = 'Password changed. Other devices were signed out.';
+});
 
 $('swap').onclick = () => {
   signingUp = !signingUp;
@@ -145,6 +194,7 @@ form.onsubmit = run(async () => {
   const body = { setting: f.setting.value, ...nightTimes(f.start.value, f.bed.value) };
   for (const key of ['weight', 'age', 'sex', 'tolerance', 'target']) body[key] = f[key].value;
   render((await api('POST', 'plan', body)).night);
+  await loadPast();
   $('night').scrollIntoView({ behavior: 'smooth' });
 });
 
@@ -160,6 +210,7 @@ $('logout').onclick = run(async () => {
 $('remove').onclick = run(async () => {
   if (!confirm('Delete your account and everything in it?')) return;
   await api('DELETE', 'account', {});
+  localStorage.removeItem('dt-buddy');
   location.reload();
 });
 
@@ -195,4 +246,5 @@ run(async () => {
   await load();
 })();
 
+setInterval(countdown, 15000);
 setInterval(() => { if (!$('app').hidden && night && !document.hidden) api('GET', 'me').then(me => { if (offline) fail(null); render(me.night); }).catch(fail); }, 30000);

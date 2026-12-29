@@ -48,21 +48,50 @@
     <section id="night" class="card" hidden>
       <h2 id="nightTitle"></h2>
       <div class="stats">
-        <div><span>Next drink</span><b id="next">—</b></div>
+        <div><span>Next drink</span><b id="next">—</b><small id="countdown"></small></div>
         <div><span>Had</span><b id="had">0</b></div>
         <div><span>Est. BAC</span><b id="bac">0.000</b></div>
       </div>
       <p id="warning" role="alert" hidden></p>
-      <p class="small">Planned drinks are counted when their time comes. Skipped one? Tap Undo. Use + only for extra ones. Do not drive after drinking, whatever the estimate says.</p>
+      <p class="small">Planned drinks are counted when their time comes. Skipped one that was counted? Tap Undo. Don’t want the next one? Tap Skip. Use + only for extra ones. Do not drive after drinking, whatever the estimate says.</p>
       <div class="buttons">
         <button type="button" data-act="drink">+ I had another</button>
         <button type="button" data-act="undo" class="quiet">Undo</button>
+        <button type="button" data-act="skip" class="quiet" id="skip">Skip next drink</button>
         <button type="button" data-act="stop" class="stop">Stop for tonight</button>
       </div>
       <ul id="timeline"></ul>
       <h3>Hour by hour</h3>
       <table><thead><tr><th>From</th><th>Drinks</th><th>Water</th><th>Est. BAC</th></tr></thead><tbody id="hours"></tbody></table>
     </section>
+
+    <section class="card">
+      <h2>A friend to text</h2>
+      <p class="small">Saved on this phone only. The buttons open your messages app; nothing is sent until you press send.</p>
+      <label>Their number <input id="buddy" type="tel" autocomplete="off" inputmode="tel" maxlength="20"></label>
+      <div class="buttons" id="buddyLinks" hidden>
+        <a class="button quiet" id="smsCheck">“Check on me later”</a>
+        <a class="button stop" id="smsHome">“Help me get home”</a>
+      </div>
+    </section>
+
+    <details class="card" id="past">
+      <summary>Past nights</summary>
+      <p class="small" id="noPast">Nothing yet. A night appears here after it ends.</p>
+      <table id="pastTable" hidden><thead><tr><th>Date</th><th>Planned</th><th>Had</th><th>Peak est.</th></tr></thead><tbody id="pastRows"></tbody></table>
+      <button type="button" id="clearPast" class="link" hidden>Clear past nights</button>
+    </details>
+
+    <details class="card">
+      <summary>Your account and data</summary>
+      <form id="passwordForm">
+        <label>Current password <input name="password" type="password" autocomplete="current-password" required></label>
+        <label>New password <input name="next" type="password" autocomplete="new-password" minlength="8" required></label>
+        <button class="quiet">Change password</button>
+        <p class="small" id="passwordState" role="status"></p>
+      </form>
+      <p class="small"><a href="/api/export" download="drink-timer-data.json">Download my data</a> · <a href="privacy.html">What is stored</a></p>
+    </details>
 
     <section class="card">
       <h2>Phone reminders</h2>
@@ -84,6 +113,7 @@
   <footer class="card small">
     <p><b>1 drink</b> = 12 oz of 5% beer, 5 oz of 12% wine, or 1.5 oz of 40% spirits. Count stronger or bigger ones twice.</p>
     <p>BAC is a rough estimate and yours can be higher. <b>Never use it to decide whether to drive.</b> Staying under any number or limit here does not make drinking or driving safe. Don't plan a night if you're pregnant or on medication that doesn't mix with alcohol.</p>
+    <p><a href="privacy.html">What is stored about you</a></p>
     <p>Someone who can't be woken, is breathing slowly or irregularly, is vomiting while passed out, or has blue or cold skin needs <b>911</b> now. Stay with them and roll them on their side.</p>
   </footer>
 </main>

@@ -122,3 +122,69 @@ test('start times after midnight typed in the evening mean later tonight', () =>
   assert.deepEqual(nightAt([2027, 1, 10, 19, 0], '20:00', '01:00'), ['10 20:0', '11 1:0']);
   assert.deepEqual(nightAt([2027, 1, 11, 0, 30], '20:00', '01:00'), ['10 20:0', '11 1:0']);
 });
+
+test('skipping, past nights, password change and reset', async t => {
+  const { execFileSync } = require('node:child_process');
+  await new Promise(r => server.listen(0, r));
+  // its own address, so the sign-in limit used up by the tests above does not apply
+  process.env.TRUST_PROXY = '1';
+  t.after(() => { server.close(); delete process.env.TRUST_PROXY; });
+  const url = `http://127.0.0.1:${server.address().port}`;
+  const client = () => {
+    let cookie = '';
+    return async (method, route, body) => {
+      const res = await fetch(url + route, { method, body: body && JSON.stringify(body),
+        headers: { cookie, 'x-forwarded-for': '10.0.0.9', ...(body && { 'content-type': 'application/json' }) } });
+      if (res.headers.get('set-cookie')) cookie = res.headers.get('set-cookie').split(';')[0];
+      return { status: res.status, data: await res.json().catch(() => null) };
+    };
+  };
+  const call = client(), other = client();
+  const account = { email: 'night@example.com', password: 'test-password-1', adult: true };
+  assert.equal((await call('POST', '/api/signup', account)).status, 200);
+
+  const now = Date.now();
+  const input = { ...base, target: 8, start: now + 60000, bed: now + 7 * H };
+  let night = (await call('POST', '/api/plan', input)).data.night;
+  const before = night.drinks;
+  assert.ok(before.length >= 3);
+  night = (await call('POST', '/api/skip', {})).data.night;
+  assert.equal(night.drinks.length, before.length - 1, 'one fewer for the night');
+  assert.ok(night.drinks[0].at >= before[0].at + 45 * 60000, 'a full gap before the next');
+  assert.equal(night.had.length, 0);
+  night = (await call('POST', '/api/drink', {})).data.night;
+  assert.ok(night.drinks.length <= before.length - 2, 'the skip still holds after a replan');
+
+  // the night ends: tick() files it away
+  const row = db.prepare('SELECT id, night FROM users WHERE email=?').get(account.email);
+  const stored = JSON.parse(row.night);
+  const back = 30 * H;
+  stored.profile.start -= back; stored.profile.bed -= back;
+  stored.had = stored.had.map(x => x - back);
+  stored.plan.drinks = []; stored.plan.water = [];
+  db.prepare('UPDATE users SET night=? WHERE id=?').run(JSON.stringify(stored), row.id);
+  await tick();
+  const past = (await call('GET', '/api/history')).data.nights;
+  assert.equal(past.length, 1);
+  assert.equal(past[0].had, 1);
+  assert.equal(past[0].planned, before.length);
+  assert.ok(past[0].peak > 0);
+  const dump = (await call('GET', '/api/export')).data;
+  assert.equal(dump.email, account.email);
+  assert.ok(!JSON.stringify(dump).includes('hash'));
+  assert.equal((await call('DELETE', '/api/history', {})).data.nights.length, 0);
+
+  assert.equal((await other('POST', '/api/login', account)).status, 200);
+  assert.equal((await call('POST', '/api/password', { password: 'nope-nope', next: 'another-password' })).status, 403);
+  assert.equal((await call('POST', '/api/password', { password: account.password, next: 'short' })).status, 400);
+  assert.equal((await call('POST', '/api/password', { password: account.password, next: 'another-password' })).status, 200);
+  assert.equal((await call('GET', '/api/me')).status, 200, 'this device stays signed in');
+  assert.equal((await other('GET', '/api/me')).status, 401, 'others are signed out');
+
+  const out = execFileSync(process.execPath, [path.join(__dirname, '../scripts/reset-password.js'), account.email],
+    { env: process.env }).toString();
+  const password = /: (\S+)/.exec(out)[1];
+  assert.equal((await call('GET', '/api/me')).status, 401);
+  assert.equal((await call('POST', '/api/login', { ...account, password })).status, 200);
+});
+

@@ -16,8 +16,8 @@ Needs an always-on Node server (reminders are sent by a timer in the server) wit
 - `TRUST_PROXY=1`: only behind a host's proxy, so sign-in rate limits use the visitor's address
 
 ## Not done
-- Email verification and password reset (need an email service)
-- Privacy policy and terms page
+- Email verification and self-serve password reset (need an email service). Meanwhile the owner can run `node scripts/reset-password.js their@email.com` on the server.
+- Terms page. `public/privacy.html` says what is stored; have it checked before a wide public launch.
 - Tested on a real phone
 - One server only (SQLite)
 

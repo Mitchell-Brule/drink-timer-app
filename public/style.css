@@ -34,3 +34,11 @@ li.water { color:var(--water); } li.mark { color:var(--dim); }
 table { width:100%; border-collapse:collapse; font-size:.9rem; } th,td { text-align:left; padding:6px 4px; border-bottom:1px solid var(--line); }
 #error { background:#4a1d28; border:1px solid #ff8a8a; border-radius:10px; padding:10px 12px; }
 #warning { background:#4a1d28; border:2px solid #ff8a8a; border-radius:10px; padding:12px; font-weight:600; }
+a { color:var(--accent); }
+.stats small { display:block; font-size:.75rem; color:var(--dim); min-height:1.2em; }
+a.button { display:inline-flex; align-items:center; min-height:44px; padding:8px 16px; border-radius:10px; font-weight:600; text-decoration:none; }
+a.button.quiet { color:var(--text); } a.button.stop { color:#0f0b2b; }
+summary { min-height:44px; display:flex; align-items:center; font-weight:600; font-size:1.15rem; cursor:pointer; }
+summary::before { content:'+'; width:1.2em; color:var(--dim); } details[open] summary::before { content:'–'; }
+.past-over td { color:#ffb0b0; }
+@media (max-width:480px) { .stats div { padding:10px 2px; } .stats b { font-size:1.05rem; white-space:nowrap; } }
