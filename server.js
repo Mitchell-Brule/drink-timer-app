@@ -109,7 +109,9 @@ function archive(userId, night) {
   if (!night?.had.length) return;
   const had = [...night.had].sort((a, b) => a - b);
   const peak = Math.max(...had.map(t => bacAt(night.profile, had, t)));
-  db.prepare('INSERT OR REPLACE INTO nights VALUES(?,?,?,?,?,?)').run(userId, night.profile.start,
+  // Two nights can share a start time (a new plan typed with the same one): add them up, never overwrite.
+  db.prepare(`INSERT INTO nights VALUES(?,?,?,?,?,?) ON CONFLICT(user, start) DO UPDATE SET
+    had = had + excluded.had, peak = max(peak, excluded.peak), planned = coalesce(planned, excluded.planned)`).run(userId, night.profile.start,
     SETTINGS[night.profile.setting].name, night.planned ?? null, had.length, Number(peak.toFixed(3)));
   db.prepare('DELETE FROM nights WHERE user=? AND start NOT IN (SELECT start FROM nights WHERE user=? ORDER BY start DESC LIMIT 60)')
     .run(userId, userId);
@@ -136,8 +138,12 @@ async function push(userId, title, body) {
 }
 
 async function tick() {
-  for (const user of db.prepare('SELECT * FROM users WHERE night IS NOT NULL').all()) {
-    const night = getNight(user);
+  for (const { id } of db.prepare('SELECT id FROM users WHERE night IS NOT NULL').all()) {
+    // Read each one only now: sending the previous person's reminder can take seconds,
+    // and saving an older copy would wipe a drink or Stop tapped in the meantime.
+    const user = db.prepare('SELECT * FROM users WHERE id=?').get(id);
+    const night = user && getNight(user);
+    if (!night) continue;
     if (Date.now() > night.profile.bed + 12 * 3600000) {
       archive(user.id, settle(night, night.profile.bed).night);
       saveNight(user.id, null);
@@ -235,6 +241,7 @@ const routes = {
     db.prepare('UPDATE users SET hash=? WHERE id=?').run(await hashPassword(next), user.id);
     // sign out everywhere else, keep this device
     db.prepare('DELETE FROM sessions WHERE user=? AND token<>?').run(user.id, sha(cookieToken(req)));
+    db.prepare('DELETE FROM subs WHERE user=?').run(user.id); // this device signs up again right after
     return {};
   },
 

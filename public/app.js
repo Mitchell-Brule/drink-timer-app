@@ -169,6 +169,7 @@ $('passwordForm').onsubmit = run(async () => {
   await api('POST', 'password', { password: f.password.value, next: f.next.value });
   $('passwordForm').reset();
   $('passwordState').textContent = 'Password changed. Other devices were signed out.';
+  await pushState(); // keep reminders on for this device
 });
 
 $('swap').onclick = () => {
