@@ -1,0 +1,185 @@
+'use strict';
+const $ = id => document.getElementById(id);
+const auth = $('auth'), form = $('planForm');
+let config, signingUp = true, night = null;
+
+async function api(method, path, body) {
+  const res = await fetch('/api/' + path, {
+    method, headers: body ? { 'Content-Type': 'application/json' } : {},
+    body: body && JSON.stringify(body),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw Object.assign(new Error(data.error || 'No connection.'), { status: res.status });
+  return data;
+}
+
+function fail(e) {
+  $('error').textContent = e ? e.message : '';
+  $('error').hidden = !e;
+  if (e) $('error').scrollIntoView({ block: 'nearest' });
+  if (e && e.status === 401) show(false);
+}
+const run = fn => async ev => {
+  if (ev) ev.preventDefault();
+  fail(null);
+  try { await fn(ev); } catch (e) { fail(e); }
+};
+
+const time = ms => new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+
+function show(signedIn) {
+  auth.hidden = signedIn;
+  $('app').hidden = !signedIn;
+}
+
+/* "01:00" after a "20:00" start means tomorrow; after midnight, the night began yesterday. */
+function nightTimes(startText, bedText) {
+  const at = text => { const [h, m] = text.split(':').map(Number); const d = new Date(); d.setHours(h, m, 0, 0); return d; };
+  const start = at(startText), bed = at(bedText);
+  if (bed <= start) bed.setDate(bed.getDate() + 1);
+  const earlierBed = new Date(bed); earlierBed.setDate(earlierBed.getDate() - 1);
+  if (Date.now() < earlierBed.getTime() && Date.now() < start.getTime()) {
+    start.setDate(start.getDate() - 1); bed.setDate(bed.getDate() - 1);
+  }
+  return { start: start.getTime(), bed: bed.getTime() };
+}
+
+function render(next) {
+  night = next;
+  $('night').hidden = !night;
+  if (!night) return;
+  const upcoming = night.drinks[0];
+  $('nightTitle').textContent = night.setting;
+  $('next').textContent = upcoming ? time(upcoming.at) : 'Done';
+  $('had').textContent = night.had.length;
+  $('bac').textContent = night.bac.toFixed(3);
+
+  const items = [
+    ...night.drinks.map((d, i) => [d.at, `Drink ${night.had.length + i + 1}${d.preload ? ' (preload)' : ''}`, 'drink']),
+    ...night.water.map(t => [t, 'Water', 'water']),
+    [night.lastCall, 'Last call', 'mark'],
+    [night.bed, `Bed (est. BAC ${night.bacAtBed.toFixed(3)})`, 'mark'],
+  ];
+  if (night.out) items.push([night.out.at, night.out.label, 'mark']);
+  $('timeline').replaceChildren(...items.filter(i => i[0] > Date.now()).sort((a, b) => a[0] - b[0]).map(([t, label, kind]) => {
+    const li = document.createElement('li');
+    li.className = kind;
+    li.append(Object.assign(document.createElement('span'), { textContent: label }),
+      Object.assign(document.createElement('b'), { textContent: time(t) }));
+    return li;
+  }));
+  if (!night.drinks.length) {
+    const li = document.createElement('li');
+    li.textContent = night.stopped ? 'Stopped for tonight. Water from here.' : 'No more drinks in the plan. Water from here.';
+    $('timeline').prepend(li);
+  }
+  $('hours').replaceChildren(...night.hours.map(h => {
+    const tr = document.createElement('tr');
+    for (const v of [time(h.from), h.drinks, h.water, h.bac.toFixed(3)])
+      tr.append(Object.assign(document.createElement('td'), { textContent: v }));
+    return tr;
+  }));
+}
+
+function fill(profile) {
+  if (!profile) return;
+  for (const key of ['weight', 'age', 'sex', 'tolerance', 'target', 'setting']) form.elements[key].value = profile[key];
+  for (const key of ['start', 'bed']) {
+    const d = new Date(profile[key]);
+    form.elements[key].value = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  }
+  outputs();
+}
+function outputs() {
+  form.elements.tolOut.value = form.elements.tolerance.value;
+  form.elements.tarOut.value = form.elements.target.value;
+}
+
+async function load() {
+  try {
+    const me = await api('GET', 'me');
+    show(true);
+    $('who').textContent = me.email;
+    fill(me.profile);
+    render(me.night);
+    pushState();
+  } catch (e) {
+    if (e.status !== 401) throw e;
+    show(false);
+  }
+}
+
+$('swap').onclick = () => {
+  signingUp = !signingUp;
+  fail(null);
+  $('authTitle').textContent = signingUp ? 'Create your account' : 'Sign in';
+  auth.querySelector('button').textContent = signingUp ? 'Sign up' : 'Sign in';
+  $('swap').textContent = signingUp ? 'I already have an account' : 'Create an account';
+  $('adultRow').hidden = !signingUp;
+  auth.elements.password.autocomplete = signingUp ? 'new-password' : 'current-password';
+};
+
+auth.onsubmit = run(async () => {
+  const { email, password, adult } = auth.elements;
+  await api('POST', signingUp ? 'signup' : 'login', { email: email.value, password: password.value, adult: adult.checked });
+  password.value = '';
+  await load();
+});
+
+form.oninput = outputs;
+form.onsubmit = run(async () => {
+  const f = form.elements;
+  const body = { setting: f.setting.value, ...nightTimes(f.start.value, f.bed.value) };
+  for (const key of ['weight', 'age', 'sex', 'tolerance', 'target']) body[key] = f[key].value;
+  render((await api('POST', 'plan', body)).night);
+  $('night').scrollIntoView({ behavior: 'smooth' });
+});
+
+for (const button of document.querySelectorAll('[data-act]'))
+  button.onclick = run(async () => render((await api('POST', button.dataset.act, {})).night));
+
+$('logout').onclick = run(async () => {
+  const sub = await (await navigator.serviceWorker?.getRegistration())?.pushManager?.getSubscription();
+  await api('POST', 'logout', {});
+  await sub?.unsubscribe();
+  location.reload();
+});
+$('remove').onclick = run(async () => {
+  if (!confirm('Delete your account and everything in it?')) return;
+  await api('DELETE', 'account', {});
+  location.reload();
+});
+
+const canPush = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+async function pushState() {
+  if (!canPush) { $('pushState').textContent = 'This browser cannot receive reminders. On iPhone, add to Home Screen first.'; return; }
+  const sub = await (await navigator.serviceWorker.getRegistration())?.pushManager.getSubscription();
+  // re-send it: this account may be new on this phone
+  if (sub) await api('POST', 'subscribe', sub.toJSON()).catch(fail);
+  $('pushState').textContent = sub ? 'Reminders are on for this device.' : 'Reminders are off.';
+}
+
+$('notify').onclick = run(async () => {
+  if (!canPush) throw new Error('This browser cannot receive reminders.');
+  if (await Notification.requestPermission() !== 'granted') throw new Error('Notifications are blocked in your browser settings.');
+  const reg = await navigator.serviceWorker.ready;
+  const key = Uint8Array.from(atob(config.pushKey.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
+  const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
+  await api('POST', 'subscribe', sub.toJSON());
+  await pushState();
+});
+$('testPush').onclick = run(() => api('POST', 'test-push', {}));
+
+run(async () => {
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(console.warn);
+  config = await api('GET', 'config');
+  $('settings').replaceChildren(...config.settings.map((s, i) => {
+    const label = document.createElement('label');
+    const radio = Object.assign(document.createElement('input'), { type: 'radio', name: 'setting', value: s.id, checked: i === 0 });
+    label.append(radio, Object.assign(document.createElement('span'), { textContent: s.name }));
+    return label;
+  }));
+  await load();
+})();
+
+setInterval(() => { if (!$('app').hidden && night && !document.hidden) api('GET', 'me').then(me => render(me.night)).catch(fail); }, 30000);

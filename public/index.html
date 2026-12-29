@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Drink Timer — plan your night</title>
+  <meta name="description" content="Plan a night from your bedtime backwards, with drink pacing and water reminders on your phone.">
+  <link rel="stylesheet" href="style.css">
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" href="icon-192.png">
+  <link rel="apple-touch-icon" href="icon-192.png">
+</head>
+<body>
+<main>
+  <header>
+    <h1>Drink Timer</h1>
+    <p>Pick your bedtime. Get a night that is paced to it.</p>
+  </header>
+  <p id="error" role="alert" hidden></p>
+
+  <form id="auth" class="card" hidden>
+    <h2 id="authTitle">Create your account</h2>
+    <label>Email <input name="email" type="email" autocomplete="email" required></label>
+    <label>Password <input name="password" type="password" autocomplete="new-password" minlength="8" required></label>
+    <label class="check" id="adultRow"><input name="adult" type="checkbox"> I am 19 or older</label>
+    <button>Sign up</button>
+    <button type="button" id="swap" class="link">I already have an account</button>
+  </form>
+
+  <div id="app" hidden>
+    <form id="planForm" class="card">
+      <h2>Tonight</h2>
+      <fieldset><legend>Setting</legend><div id="settings" class="chips"></div></fieldset>
+      <div class="grid">
+        <label>Start drinking <input name="start" type="time" value="20:00" required></label>
+        <label>Bedtime <input name="bed" type="time" value="01:00" required></label>
+        <label>Weight (lb) <input name="weight" type="number" min="90" max="500" required></label>
+        <label>Age <input name="age" type="number" min="19" max="100" required></label>
+        <label>Sex <select name="sex"><option value="male">Male</option><option value="female">Female</option></select></label>
+      </div>
+      <label>Tolerance <output name="tolOut">5</output> / 10
+        <input name="tolerance" type="range" min="0" max="10" value="5"></label>
+      <label>How drunk <output name="tarOut">4</output> / 10
+        <input name="target" type="range" min="1" max="10" value="4"></label>
+      <button>Plan my night</button>
+    </form>
+
+    <section id="night" class="card" hidden>
+      <h2 id="nightTitle"></h2>
+      <div class="stats">
+        <div><span>Next drink</span><b id="next">—</b></div>
+        <div><span>Had</span><b id="had">0</b></div>
+        <div><span>Est. BAC</span><b id="bac">0.000</b></div>
+      </div>
+      <div class="buttons">
+        <button type="button" data-act="drink">+ I had another</button>
+        <button type="button" data-act="undo" class="quiet">Undo</button>
+        <button type="button" data-act="stop" class="stop">Stop for tonight</button>
+      </div>
+      <ul id="timeline"></ul>
+      <h3>Hour by hour</h3>
+      <table><thead><tr><th>From</th><th>Drinks</th><th>Water</th><th>Est. BAC</th></tr></thead><tbody id="hours"></tbody></table>
+    </section>
+
+    <section class="card">
+      <h2>Phone reminders</h2>
+      <p class="small">On iPhone, first use Share → Add to Home Screen, then open it from there.</p>
+      <div class="buttons">
+        <button type="button" id="notify">Turn on reminders</button>
+        <button type="button" id="testPush" class="quiet">Send a test</button>
+      </div>
+      <p id="pushState" class="small"></p>
+    </section>
+
+    <p class="small buttons">
+      <span id="who"></span>
+      <button type="button" id="logout" class="link">Sign out</button>
+      <button type="button" id="remove" class="link">Delete account</button>
+    </p>
+  </div>
+
+  <footer class="card small">
+    <p><b>1 drink</b> = 12 oz of 5% beer, 5 oz of 12% wine, or 1.5 oz of 40% spirits. Count stronger or bigger ones twice.</p>
+    <p>BAC is a rough estimate and yours can be higher. <b>Never use it to decide whether to drive.</b> Don't plan a night if you're pregnant or on medication that doesn't mix with alcohol.</p>
+    <p>Someone who can't be woken, is breathing slowly or irregularly, is vomiting while passed out, or has blue or cold skin needs <b>911</b> now. Stay with them and roll them on their side.</p>
+  </footer>
+</main>
+<script src="app.js"></script>
+</body>
+</html>
