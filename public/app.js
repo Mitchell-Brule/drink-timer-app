@@ -35,8 +35,31 @@ const run = fn => async ev => {
 const time = ms => new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 
 function show(signedIn) {
-  auth.hidden = signedIn;
-  $('app').hidden = !signedIn;
+  $('welcome').hidden = signedIn;
+  $('app').hidden = $('tabs').hidden = !signedIn;
+  document.body.classList.toggle('in', signedIn);
+}
+
+function tab(name) {
+  for (const page of document.querySelectorAll('[data-page]')) page.hidden = page.dataset.page !== name;
+  for (const b of $('tabs').children) b.setAttribute('aria-current', b.dataset.tab === name ? 'page' : 'false');
+  scrollTo(0, 0);
+}
+
+/* A guest sees "save your night" instead of password and sign-out controls. */
+let guest = false;
+function account(me) {
+  guest = me.guest;
+  $('who').textContent = guest ? 'Playing as a guest' : me.email;
+  $('upgrade').hidden = !guest;
+  for (const el of [$('passwordBox'), $('logout')]) el.hidden = guest;
+  $('remove').textContent = guest ? 'Delete guest data' : 'Delete account';
+}
+
+/* With a night running, the form folds away behind one button. */
+function planOpen(open) {
+  form.hidden = !open;
+  $('replan').hidden = open || !night;
 }
 
 /* "01:00" after a "20:00" start means tomorrow; after midnight, the night began yesterday. */
@@ -88,7 +111,7 @@ function buddy() {
 function render(next) {
   night = next;
   $('night').hidden = !night;
-  if (!night) return;
+  if (!night) return planOpen(true);
   const upcoming = night.drinks[0];
   $('nightTitle').textContent = night.setting;
   $('next').textContent = upcoming ? time(upcoming.at) : 'Done';
@@ -144,9 +167,10 @@ async function load() {
   try {
     const me = await api('GET', 'me');
     show(true);
-    $('who').textContent = me.email;
+    account(me);
     fill(me.profile);
     render(me.night);
+    planOpen(!me.night);
     $('buddy').value = localStorage.getItem('dt-buddy') || '';
     buddy();
     await loadPast();
@@ -172,11 +196,26 @@ $('passwordForm').onsubmit = run(async () => {
   await pushState(); // keep reminders on for this device
 });
 
+$('guest').onclick = run(async () => {
+  if (!$('guestAdult').checked) throw new Error('Tick “I am 19 or older” first.');
+  await api('POST', 'guest', { adult: true });
+  await load();
+});
+$('upgradeForm').onsubmit = run(async () => {
+  const f = $('upgradeForm').elements;
+  // the server upgrades the signed-in guest, so tonight's plan is kept
+  await api('POST', 'signup', { email: f.email.value, password: f.password.value, adult: true });
+  $('upgradeForm').reset();
+  await load();
+});
+$('replan').onclick = () => planOpen(true);
+for (const b of $('tabs').children) b.onclick = () => tab(b.dataset.tab);
+
 $('swap').onclick = () => {
   signingUp = !signingUp;
   fail(null);
   $('authTitle').textContent = signingUp ? 'Create your account' : 'Sign in';
-  auth.querySelector('button').textContent = signingUp ? 'Sign up' : 'Sign in';
+  auth.querySelector('button:not([type])').textContent = signingUp ? 'Sign up' : 'Sign in';
   $('swap').textContent = signingUp ? 'I already have an account' : 'Create an account';
   $('adultRow').hidden = !signingUp;
   auth.elements.password.autocomplete = signingUp ? 'new-password' : 'current-password';
@@ -196,7 +235,8 @@ form.onsubmit = run(async () => {
   for (const key of ['weight', 'age', 'sex', 'tolerance', 'target']) body[key] = f[key].value;
   render((await api('POST', 'plan', body)).night);
   await loadPast();
-  $('night').scrollIntoView({ behavior: 'smooth' });
+  planOpen(false);
+  scrollTo({ top: 0, behavior: 'smooth' });
 });
 
 for (const button of document.querySelectorAll('[data-act]'))
@@ -222,6 +262,7 @@ async function pushState() {
   // re-send it: this account may be new on this phone
   if (sub) await api('POST', 'subscribe', sub.toJSON()).catch(fail);
   $('pushState').textContent = sub ? 'Reminders are on for this device.' : 'Reminders are off.';
+  $('remind').hidden = Boolean(sub);
 }
 
 $('notify').onclick = run(async () => {
@@ -233,6 +274,7 @@ $('notify').onclick = run(async () => {
   await api('POST', 'subscribe', sub.toJSON());
   await pushState();
 });
+$('remind').onclick = $('notify').onclick;
 $('testPush').onclick = run(() => api('POST', 'test-push', {}));
 
 run(async () => {

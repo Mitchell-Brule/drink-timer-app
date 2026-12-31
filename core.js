@@ -163,6 +163,10 @@ const credentials = b => {
   return { email, password };
 };
 
+/* A guest has no email or password, only the session cookie. */
+const isGuest = user => user.email.startsWith('guest:');
+const signedInGuest = req => { try { const u = currentUser(req); return isGuest(u) ? u : null; } catch { return null; } };
+
 const routes = {
   'GET /api/config': () => ({ pushKey: publicKey,
     settings: Object.entries(SETTINGS).map(([id, s]) => ({ id, name: s.name })) }),
@@ -172,11 +176,27 @@ const routes = {
     const { email, password } = credentials(body);
     if (body.adult !== true) throw new Oops('Confirm you are 19 or older.');
     const hash = await hashPassword(password);
+    const guest = signedInGuest(req);
     let id;
-    try { id = db.prepare('INSERT INTO users(email,hash) VALUES(?,?) RETURNING id').get(email, hash).id; }
+    try {
+      // a guest who signs up keeps tonight's plan, history and reminders
+      if (guest) { db.prepare('UPDATE users SET email=?, hash=? WHERE id=?').run(email, hash, guest.id); return { email }; }
+      id = db.prepare('INSERT INTO users(email,hash) VALUES(?,?) RETURNING id').get(email, hash).id;
+    }
     catch { throw new Oops('That email already has an account. Sign in instead.', 409); }
     newSession(req, res, id);
     return { email };
+  },
+
+  'POST /api/guest': (req, res, body) => {
+    limit(req);
+    if (body.adult !== true) throw new Oops('Confirm you are 19 or older.');
+    // a guest whose cookie has run out can never get back in
+    db.prepare("DELETE FROM users WHERE email LIKE 'guest:%' AND id NOT IN (SELECT user FROM sessions WHERE expires>?)").run(Date.now());
+    const email = 'guest:' + crypto.randomBytes(16).toString('hex');
+    const id = db.prepare('INSERT INTO users(email,hash) VALUES(?,?) RETURNING id').get(email, '-').id;
+    newSession(req, res, id);
+    return { guest: true };
   },
 
   'POST /api/login': async (req, res, body) => {
@@ -211,7 +231,7 @@ const routes = {
 
   'GET /api/export': req => {
     const user = currentUser(req);
-    return { email: user.email, exported: new Date().toISOString(), profile: user.profile && JSON.parse(user.profile),
+    return { email: isGuest(user) ? null : user.email, exported: new Date().toISOString(), profile: user.profile && JSON.parse(user.profile),
       tonight: getNight(user), pastNights: history(user.id) };
   },
 
@@ -231,7 +251,8 @@ const routes = {
   'GET /api/me': req => {
     const user = currentUser(req);
     const { night } = settle(getNight(user)); // shown, not saved: tick() saves and notifies
-    return { email: user.email, profile: user.profile && JSON.parse(user.profile), night: view(night) };
+    return { email: isGuest(user) ? null : user.email, guest: isGuest(user),
+      profile: user.profile && JSON.parse(user.profile), night: view(night) };
   },
 
   'POST /api/plan': (req, res, body) => {

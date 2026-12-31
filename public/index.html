@@ -2,7 +2,8 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#0f1220">
   <title>Drink Timer — plan your night</title>
   <meta name="description" content="Plan a night from your bedtime backwards, with drink pacing and water reminders on your phone.">
   <link rel="stylesheet" href="style.css">
@@ -12,111 +13,158 @@
 </head>
 <body>
 <main>
-  <header>
-    <h1>Drink Timer</h1>
-    <p>Pick your bedtime. Get a night that is paced to it.</p>
-  </header>
   <p id="error" role="alert" hidden></p>
 
-  <form id="auth" class="card" hidden>
-    <h2 id="authTitle">Create your account</h2>
-    <label>Email <input name="email" type="email" autocomplete="email" required></label>
-    <label>Password <input name="password" type="password" autocomplete="new-password" minlength="8" required></label>
-    <label class="check" id="adultRow"><input name="adult" type="checkbox"> I am 19 or older</label>
-    <button>Sign up</button>
-    <button type="button" id="swap" class="link">I already have an account</button>
-  </form>
+  <div id="welcome" hidden>
+    <header>
+      <img src="icon-192.png" alt="" width="72" height="72">
+      <h1>Drink Timer</h1>
+      <p>Pick your bedtime. Get a night that is paced to it.</p>
+    </header>
+    <div class="card">
+      <label class="check"><input id="guestAdult" type="checkbox"> I am 19 or older</label>
+      <button type="button" id="guest" class="big">Continue as guest</button>
+      <p class="small center">No email needed. You can save it later.</p>
+    </div>
+    <details class="card">
+      <summary>Sign up or sign in</summary>
+      <form id="auth">
+        <h2 id="authTitle">Create your account</h2>
+        <label>Email <input name="email" type="email" autocomplete="email" required></label>
+        <label>Password <input name="password" type="password" autocomplete="new-password" minlength="8" required></label>
+        <label class="check" id="adultRow"><input name="adult" type="checkbox"> I am 19 or older</label>
+        <button>Sign up</button>
+        <button type="button" id="swap" class="link">I already have an account</button>
+      </form>
+    </details>
+  </div>
 
   <div id="app" hidden>
-    <form id="planForm" class="card">
-      <h2>Tonight</h2>
-      <fieldset><legend>Setting</legend><div id="settings" class="chips"></div></fieldset>
-      <div class="grid">
-        <label>Start drinking <input name="start" type="time" value="20:00" required></label>
-        <label>Bedtime <input name="bed" type="time" value="01:00" required></label>
-        <label>Weight (lb) <input name="weight" type="number" min="90" max="500" required></label>
-        <label>Age <input name="age" type="number" min="19" max="100" required></label>
-        <label>Sex <select name="sex"><option value="male">Male</option><option value="female">Female</option></select></label>
-      </div>
-      <label>Tolerance <output name="tolOut">5</output> / 10
-        <input name="tolerance" type="range" min="0" max="10" value="5"></label>
-      <label>How buzzed <output name="tarOut">4</output> / 10
-        <input name="target" type="range" min="1" max="10" value="4"></label>
-      <button>Plan my night</button>
-    </form>
+    <div data-page="tonight">
+      <section id="night" hidden>
+        <h2 id="nightTitle"></h2>
+        <div class="hero"><span>Next drink</span><b id="next">—</b><small id="countdown"></small></div>
+        <div class="stats">
+          <div><span>Had</span><b id="had">0</b></div>
+          <div><span>Est. BAC</span><b id="bac">0.000</b></div>
+        </div>
+        <p id="warning" role="alert" hidden></p>
+        <button type="button" id="remind" class="quiet big" hidden>Turn on reminders</button>
+        <div class="actions">
+          <button type="button" data-act="drink" class="big wide">+ I had another</button>
+          <button type="button" data-act="skip" class="quiet" id="skip">Skip next</button>
+          <button type="button" data-act="undo" class="quiet">Undo</button>
+          <button type="button" data-act="stop" class="stop wide">Stop for tonight</button>
+        </div>
+        <ul id="timeline" class="card"></ul>
+        <details class="card">
+          <summary>Hour by hour</summary>
+          <table><thead><tr><th>From</th><th>Drinks</th><th>Water</th><th>Est. BAC</th></tr></thead><tbody id="hours"></tbody></table>
+          <p class="small">Planned drinks are counted when their time comes. Skipped one that was counted? Tap Undo. Use + only for extra ones.</p>
+        </details>
+        <p class="small center">Do not drive after drinking, whatever the estimate says.</p>
+      </section>
 
-    <section id="night" class="card" hidden>
-      <h2 id="nightTitle"></h2>
-      <div class="stats">
-        <div><span>Next drink</span><b id="next">—</b><small id="countdown"></small></div>
-        <div><span>Had</span><b id="had">0</b></div>
-        <div><span>Est. BAC</span><b id="bac">0.000</b></div>
-      </div>
-      <p id="warning" role="alert" hidden></p>
-      <p class="small">Planned drinks are counted when their time comes. Skipped one that was counted? Tap Undo. Don’t want the next one? Tap Skip. Use + only for extra ones. Do not drive after drinking, whatever the estimate says.</p>
-      <div class="buttons">
-        <button type="button" data-act="drink">+ I had another</button>
-        <button type="button" data-act="undo" class="quiet">Undo</button>
-        <button type="button" data-act="skip" class="quiet" id="skip">Skip next drink</button>
-        <button type="button" data-act="stop" class="stop">Stop for tonight</button>
-      </div>
-      <ul id="timeline"></ul>
-      <h3>Hour by hour</h3>
-      <table><thead><tr><th>From</th><th>Drinks</th><th>Water</th><th>Est. BAC</th></tr></thead><tbody id="hours"></tbody></table>
-    </section>
+      <button type="button" id="replan" class="quiet big" hidden>Change tonight’s plan</button>
 
-    <section class="card">
-      <h2>A friend to text</h2>
-      <p class="small">Saved on this phone only. The buttons open your messages app; nothing is sent until you press send.</p>
-      <label>Their number <input id="buddy" type="tel" autocomplete="off" inputmode="tel" maxlength="20"></label>
-      <div class="buttons" id="buddyLinks" hidden>
-        <a class="button quiet" id="smsCheck">“Check on me later”</a>
-        <a class="button stop" id="smsHome">“Help me get home”</a>
-      </div>
-    </section>
+      <form id="planForm">
+        <h2>Plan tonight</h2>
+        <fieldset><legend>Setting</legend><div id="settings" class="chips"></div></fieldset>
+        <div class="card grid">
+          <label>Start drinking <input name="start" type="time" value="20:00" required></label>
+          <label>Bedtime <input name="bed" type="time" value="01:00" required></label>
+        </div>
+        <div class="card grid three">
+          <label>Weight (lb) <input name="weight" type="number" inputmode="numeric" min="90" max="500" required></label>
+          <label>Age <input name="age" type="number" inputmode="numeric" min="19" max="100" required></label>
+          <label>Sex <select name="sex"><option value="male">Male</option><option value="female">Female</option></select></label>
+        </div>
+        <div class="card">
+          <label>How buzzed <output name="tarOut">4</output> / 10
+            <input name="target" type="range" min="1" max="10" value="4"></label>
+          <label>Tolerance <output name="tolOut">5</output> / 10
+            <input name="tolerance" type="range" min="0" max="10" value="5"></label>
+        </div>
+        <button class="big go">Plan my night</button>
+      </form>
+    </div>
 
-    <details class="card" id="past">
-      <summary>Past nights</summary>
+    <div data-page="past" hidden>
+      <section class="card" id="past">
+      <h2>Past nights</h2>
       <p class="small" id="noPast">Nothing yet. A night appears here after it ends.</p>
       <table id="pastTable" hidden><thead><tr><th>Date</th><th>Planned</th><th>Had</th><th>Peak est.</th></tr></thead><tbody id="pastRows"></tbody></table>
       <button type="button" id="clearPast" class="link" hidden>Clear past nights</button>
-    </details>
+    </section>
+    </div>
 
-    <details class="card">
-      <summary>Your account and data</summary>
-      <form id="passwordForm">
+    <div data-page="more" hidden>
+      <section class="card">
+        <h2>Phone reminders</h2>
+        <p class="small">On iPhone, first use Share → Add to Home Screen, then open it from there.</p>
+        <div class="buttons">
+          <button type="button" id="notify">Turn on reminders</button>
+          <button type="button" id="testPush" class="quiet">Send a test</button>
+        </div>
+        <p id="pushState" class="small"></p>
+      </section>
+
+      <section class="card">
+        <h2>A friend to text</h2>
+        <p class="small">Saved on this phone only. Nothing is sent until you press send.</p>
+        <label>Their number <input id="buddy" type="tel" autocomplete="off" inputmode="tel" maxlength="20"></label>
+        <div class="buttons" id="buddyLinks" hidden>
+          <a class="button quiet" id="smsCheck">“Check on me later”</a>
+          <a class="button stop" id="smsHome">“Help me get home”</a>
+        </div>
+      </section>
+
+      <section class="card" id="upgrade" hidden>
+        <h2>Save your night</h2>
+        <p class="small">Add an email and password to keep your history and sign in on another device.</p>
+        <form id="upgradeForm">
+          <label>Email <input name="email" type="email" autocomplete="email" required></label>
+          <label>Password <input name="password" type="password" autocomplete="new-password" minlength="8" required></label>
+          <button>Create account</button>
+        </form>
+      </section>
+
+      <section class="card">
+        <h2>Your data</h2>
+        <p class="small" id="who"></p>
+        <details id="passwordBox">
+          <summary>Change password</summary>
+          <form id="passwordForm">
         <label>Current password <input name="password" type="password" autocomplete="current-password" required></label>
         <label>New password <input name="next" type="password" autocomplete="new-password" minlength="8" required></label>
         <button class="quiet">Change password</button>
         <p class="small" id="passwordState" role="status"></p>
       </form>
-      <p class="small"><a href="/api/export" download="drink-timer-data.json">Download my data</a> · <a href="privacy.html">What is stored</a></p>
-    </details>
-
-    <section class="card">
-      <h2>Phone reminders</h2>
-      <p class="small">On iPhone, first use Share → Add to Home Screen, then open it from there.</p>
-      <div class="buttons">
-        <button type="button" id="notify">Turn on reminders</button>
-        <button type="button" id="testPush" class="quiet">Send a test</button>
-      </div>
-      <p id="pushState" class="small"></p>
-    </section>
-
-    <p class="small buttons">
-      <span id="who"></span>
-      <button type="button" id="logout" class="link">Sign out</button>
-      <button type="button" id="remove" class="link">Delete account</button>
-    </p>
+        </details>
+        <p class="small"><a href="/api/export" download="drink-timer-data.json">Download my data</a> · <a href="privacy.html">What is stored</a></p>
+        <div class="buttons">
+          <button type="button" id="logout" class="link">Sign out</button>
+          <button type="button" id="remove" class="link">Delete account</button>
+        </div>
+      </section>
+    </div>
   </div>
 
-  <footer class="card small">
-    <p><b>1 drink</b> = 12 oz of 5% beer, 5 oz of 12% wine, or 1.5 oz of 40% spirits. Count stronger or bigger ones twice.</p>
-    <p>BAC is a rough estimate and yours can be higher. <b>Never use it to decide whether to drive.</b> Staying under any number or limit here does not make drinking or driving safe. Don't plan a night if you're pregnant or on medication that doesn't mix with alcohol.</p>
-    <p><a href="privacy.html">What is stored about you</a></p>
+  <footer class="small">
+    <details>
+      <summary>Safety and drink sizes</summary>
+      <p><b>1 drink</b> = 12 oz of 5% beer, 5 oz of 12% wine, or 1.5 oz of 40% spirits. Count stronger or bigger ones twice.</p>
+      <p>BAC is a rough estimate and yours can be higher. <b>Never use it to decide whether to drive.</b> Staying under any number or limit here does not make drinking or driving safe. Don't plan a night if you're pregnant or on medication that doesn't mix with alcohol.</p>
+      <p><a href="privacy.html">What is stored about you</a></p>
+    </details>
     <p>Someone who can't be woken, is breathing slowly or irregularly, is vomiting while passed out, or has blue or cold skin needs <b>911</b> now. Stay with them and roll them on their side.</p>
   </footer>
 </main>
+<nav id="tabs" hidden>
+  <button type="button" data-tab="tonight" aria-current="page">Tonight</button>
+  <button type="button" data-tab="past">History</button>
+  <button type="button" data-tab="more">More</button>
+</nav>
 <script src="app.js"></script>
 </body>
 </html>
