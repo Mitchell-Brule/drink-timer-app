@@ -23,3 +23,6 @@ Needs an always-on Node server (reminders are sent by a timer in the server) wit
 
 ## Planner rules (`plan.js`)
 Estimated BAC never planned above 0.08; at most 7 drinks (male) or 5 (female) a night; last drink at least 90 min before bed. Tolerance moves the target by up to 15% and never lifts the cap.
+
+## Cloudflare (free)
+`npx wrangler deploy` publishes `worker.js` (Durable Object storage, reminders from alarms). `server.js` is for running locally.
