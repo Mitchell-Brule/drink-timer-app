@@ -4,6 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="theme-color" content="#0f1220">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Drink Timer">
   <title>Drink Timer — plan your night</title>
   <meta name="description" content="Plan a night from your bedtime backwards, with drink pacing and water reminders on your phone.">
   <link rel="stylesheet" href="style.css">
@@ -70,11 +73,11 @@
       <form id="planForm">
         <h2>Plan tonight</h2>
         <fieldset><legend>Setting</legend><div id="settings" class="chips"></div></fieldset>
-        <div class="card grid">
+        <div class="card list">
           <label>Start drinking <input name="start" type="time" value="20:00" required></label>
           <label>Bedtime <input name="bed" type="time" value="01:00" required></label>
         </div>
-        <div class="card grid three">
+        <div class="card list">
           <label>Weight (lb) <input name="weight" type="number" inputmode="numeric" min="90" max="500" required></label>
           <label>Age <input name="age" type="number" inputmode="numeric" min="19" max="100" required></label>
           <label>Sex <select name="sex"><option value="male">Male</option><option value="female">Female</option></select></label>
@@ -161,9 +164,9 @@
   </footer>
 </main>
 <nav id="tabs" hidden>
-  <button type="button" data-tab="tonight" aria-current="page">Tonight</button>
-  <button type="button" data-tab="past">History</button>
-  <button type="button" data-tab="more">More</button>
+  <button type="button" data-tab="tonight" aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14l-7 8zM12 12v8M8 20h8"/></svg>Tonight</button>
+  <button type="button" data-tab="past"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18M12 7v5l3 2"/></svg>History</button>
+  <button type="button" data-tab="more"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h.01M12 12h.01M19 12h.01"/></svg>More</button>
 </nav>
 <script src="app.js"></script>
 </body>

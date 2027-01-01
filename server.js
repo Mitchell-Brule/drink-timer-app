@@ -38,7 +38,7 @@ async function readBody(req) {
 }
 
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css',
-  '.json': 'application/json', '.png': 'image/png' };
+  '.json': 'application/json', '.png': 'image/png', '.svg': 'image/svg+xml' };
 
 const server = http.createServer(async (req, res) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -55,7 +55,7 @@ const server = http.createServer(async (req, res) => {
       return res.end(JSON.stringify(out));
     }
     const name = pathname === '/' ? 'index.html' : pathname.slice(1);
-    if (!/^[\w-]+\.(html|js|css|json|png)$/.test(name)) throw new Oops('Not found.', 404);
+    if (!/^[\w-]+\.(html|js|css|json|png|svg)$/.test(name)) throw new Oops('Not found.', 404);
     const file = await fs.promises.readFile(path.join(PUBLIC, name)).catch(() => { throw new Oops('Not found.', 404); });
     res.writeHead(200, { 'Content-Type': TYPES[path.extname(name)], 'Cache-Control': 'no-cache' });
     res.end(file);
