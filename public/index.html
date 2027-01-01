@@ -53,6 +53,7 @@
         </div>
         <p id="warning" role="alert" hidden></p>
         <button type="button" id="remind" class="quiet big" hidden>Turn on reminders</button>
+        <p class="small center">Keep this page open and it will chime when something is due.</p>
         <div class="actions">
           <button type="button" data-act="drink" class="big wide">+ I had another</button>
           <button type="button" data-act="skip" class="quiet" id="skip">Skip next</button>
@@ -163,6 +164,13 @@
     <p>Someone who can't be woken, is breathing slowly or irregularly, is vomiting while passed out, or has blue or cold skin needs <b>911</b> now. Stay with them and roll them on their side.</p>
   </footer>
 </main>
+<div id="alert" role="alertdialog" aria-labelledby="alertTitle" hidden>
+  <div class="card">
+    <h2 id="alertTitle"></h2>
+    <p id="alertText"></p>
+    <button type="button" id="alertOk" class="big">OK</button>
+  </div>
+</div>
 <nav id="tabs" hidden>
   <button type="button" data-tab="tonight" aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14l-7 8zM12 12v8M8 20h8"/></svg>Tonight</button>
   <button type="button" data-tab="past"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18M12 7v5l3 2"/></svg>History</button>

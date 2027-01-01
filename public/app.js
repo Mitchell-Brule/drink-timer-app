@@ -108,8 +108,57 @@ function buddy() {
   $('smsHome').href = link('I need help getting home. Can you call me or come get me?');
 }
 
+/* Alerts inside the open page, for browsers that cannot or may not send notifications. */
+let due = [];
+const alerted = new Set();
+let audio, wake;
+addEventListener('pointerdown', () => { // phones only allow sound after a tap
+  try { audio ||= new (window.AudioContext || window.webkitAudioContext)(); audio.resume(); } catch {}
+});
+function chime() {
+  navigator.vibrate?.([200, 100, 200]);
+  if (!audio) return;
+  [0, 0.25, 0.5].forEach((at, i) => {
+    const tone = audio.createOscillator(), gain = audio.createGain(), t = audio.currentTime + at;
+    tone.frequency.value = [660, 880, 1100][i];
+    gain.gain.setValueAtTime(0.25, t);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + 0.22);
+    tone.connect(gain).connect(audio.destination);
+    tone.start(t);
+    tone.stop(t + 0.23);
+  });
+}
+function popup(title, text) {
+  $('alertTitle').textContent = title;
+  $('alertText').textContent = text;
+  $('alert').hidden = false;
+  chime();
+}
+function checkDue() {
+  const now = Date.now();
+  const fresh = due.filter(e => e.at <= now && !alerted.has(e.key));
+  if (!fresh.length) return;
+  fresh.forEach(e => alerted.add(e.key));
+  // nothing older than 15 minutes; a drink matters more than water
+  const recent = fresh.filter(e => now - e.at < 15 * 60000);
+  const event = recent.find(e => e.drink) || recent[0];
+  if (event) popup(event.drink ? 'Drink time' : 'Water break',
+    event.drink ? 'Planned drink is due. Skipping it is fine. Water next.' : 'Have a full glass of water.');
+}
+/* Stop the screen sleeping during a night, so the page stays open. */
+async function stayAwake() {
+  if (!night || document.hidden || (wake && !wake.released)) return;
+  try { wake = await navigator.wakeLock?.request('screen'); } catch {}
+}
+document.addEventListener('visibilitychange', () => { checkDue(); stayAwake(); });
+setInterval(checkDue, 5000);
+
 function render(next) {
+  checkDue();
   night = next;
+  due = night ? [...night.drinks.map(d => ({ at: d.at, drink: true, key: 'd' + d.at })),
+    ...night.water.map(t => ({ at: t, key: 'w' + t }))] : [];
+  stayAwake();
   $('night').hidden = !night;
   if (!night) return planOpen(true);
   const upcoming = night.drinks[0];
@@ -257,7 +306,7 @@ $('remove').onclick = run(async () => {
 
 const canPush = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
 async function pushState() {
-  if (!canPush) { $('pushState').textContent = 'This browser cannot receive reminders. On iPhone, add to Home Screen first.'; return; }
+  if (!canPush) { $('pushState').textContent = 'Alerts work while this page is open. For lock screen reminders on iPhone, use Share → Add to Home Screen, then open it from there.'; return; }
   const sub = await (await navigator.serviceWorker.getRegistration())?.pushManager.getSubscription();
   // re-send it: this account may be new on this phone
   if (sub) await api('POST', 'subscribe', sub.toJSON()).catch(fail);
@@ -275,7 +324,12 @@ $('notify').onclick = run(async () => {
   await pushState();
 });
 $('remind').onclick = $('notify').onclick;
-$('testPush').onclick = run(() => api('POST', 'test-push', {}));
+$('alertOk').onclick = () => { $('alert').hidden = true; };
+$('testPush').onclick = run(async () => {
+  const sub = canPush && await (await navigator.serviceWorker.getRegistration())?.pushManager.getSubscription();
+  if (sub) await api('POST', 'test-push', {});
+  else popup('Test alert', 'This is what a reminder looks like while the page is open.');
+});
 
 run(async () => {
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(console.warn);

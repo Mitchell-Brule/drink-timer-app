@@ -97,6 +97,9 @@ ul.card { padding:4px 16px; } li { padding:13px 0; font-variant-numeric:tabular-
 footer { color:var(--dim); margin-top:10px; padding:0 4px; font-size:.8rem; }
 footer summary { font-size:.9rem; }
 
+#alert { position:fixed; inset:0; z-index:10; display:flex; align-items:center; justify-content:center; padding:24px; background:#000b; }
+#alert .card { width:100%; max-width:360px; text-align:center; border:2px solid var(--accent); }
+#alert h2 { font-size:1.8rem; }
 #tabs { position:fixed; left:0; right:0; bottom:0; display:grid; grid-template-columns:repeat(3,1fr); background:#14172acc; -webkit-backdrop-filter:blur(20px) saturate(160%); backdrop-filter:blur(20px) saturate(160%); border-top:1px solid #ffffff14; padding:4px 8px calc(2px + env(safe-area-inset-bottom)); }
 #tabs button { display:flex; flex-direction:column; align-items:center; gap:2px; background:none; color:var(--dim); font-size:.7rem; min-height:52px; padding:6px; }
 #tabs button[aria-current=page] { color:var(--accent); }
